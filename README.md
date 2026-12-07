@@ -7,9 +7,9 @@
 
 A `Program<S, E, T>` describes a computation that uses a context of type `S`, can fail with an error of type `E`, and produces a value of type `T`. Programs are declarative: building a program does not run its effects. Evaluation starts only when you call `eval(...)` or another evaluation method.
 
-## What's new in 0.14
+## What's new in 0.15
 
-Diesel 0.14 expands the runtime with structured fibers, resource management, synchronization primitives, and composable retry policies. The release also improves cancellation, the interpreter, and compile-time DSL generation.
+Diesel 0.15 expands the runtime with structured fibers, resource management, synchronization primitives, and composable retry policies. The release also improves cancellation, the interpreter, and compile-time DSL generation.
 
 - **Fibers and concurrency:** `fork()` now exposes a `Fiber` with `join()`, `cancel()`, and `poll()`. Parallel combinators have clearer structured-cancellation behavior and wait for canceled children to finish their finalizers.
 - **Synchronization:** new `Queue` and `Semaphore` primitives provide cancelable, FIFO coordination. Queues can be bounded or unbounded, support non-blocking operations, and can be closed.
@@ -58,8 +58,8 @@ Add Diesel to both the compile classpath and the annotation processor path:
 
 ```kotlin
 dependencies {
-    implementation("com.github.tonivade:diesel:0.14")
-    annotationProcessor("com.github.tonivade:diesel:0.14")
+    implementation("com.github.tonivade:diesel:0.15")
+    annotationProcessor("com.github.tonivade:diesel:0.15")
 }
 ```
 
@@ -79,7 +79,7 @@ Add the library as a dependency:
 <dependency>
     <groupId>com.github.tonivade</groupId>
     <artifactId>diesel</artifactId>
-    <version>0.14</version>
+    <version>0.15</version>
 </dependency>
 ```
 
@@ -95,7 +95,7 @@ Configure the annotation processor in the Maven Compiler Plugin as well:
       <path>
         <groupId>com.github.tonivade</groupId>
         <artifactId>diesel</artifactId>
-        <version>0.14</version>
+        <version>0.15</version>
       </path>
     </annotationProcessorPaths>
   </configuration>
