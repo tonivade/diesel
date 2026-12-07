@@ -41,6 +41,7 @@ Diesel 0.15 expands the runtime with structured fibers, supervised background wo
 - [Retries, repetition and timing](#retries-repetition-and-timing)
 - [Evaluation](#evaluation)
 - [Source](#source)
+- [Easy Racer](#easy-racer)
 - [License](#license)
 
 ## Requirements
@@ -730,6 +731,12 @@ Program<Void, String, String> readFile(String file) {
   stops the traversal of an infinite source.
 - The same tail must not be traversed concurrently (from two forks): the iterator behind
   `from*` isn't thread-safe.
+
+## Easy Racer
+
+Diesel implements all the concurrency scenarios defined by the [Easy Racer](https://github.com/jamesward/easyracer) project.
+
+You can check out the [implementation](https://github.com/jamesward/easyracer/blob/main/java-diesel/src/main/java/es/tonivade/racer/Scenarios.java) to see Diesel's concurrency features in action.
 
 ## License
 
