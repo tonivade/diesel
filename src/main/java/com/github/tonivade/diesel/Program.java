@@ -683,7 +683,11 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * @param <T> the type of the result
    * @return a new program representing a successful computation
    */
+  @SuppressWarnings("unchecked")
   static <S, E, T> Program<S, E, T> success(T value) {
+    if (value == Unit.unit()) {
+      return (Program<S, E, T>) unit();
+    }
     return from(Result.success(value));
   }
 
