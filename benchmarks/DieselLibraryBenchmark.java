@@ -2,7 +2,7 @@
 
 //DEPS org.openjdk.jmh:jmh-core:1.37
 //DEPS org.openjdk.jmh:jmh-generator-annprocess:1.37
-//DEPS com.github.tonivade:diesel:${diesel.version:0.14}
+//DEPS com.github.tonivade:diesel:${diesel.version:0.15}
 //REPOS mavenlocal,mavencentral
 
 // Runs against the diesel version given with -Ddiesel.version, the last release by default. To
