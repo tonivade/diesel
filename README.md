@@ -9,15 +9,16 @@ A `Program<S, E, T>` describes a computation that uses a context of type `S`, ca
 
 ## What's new in 0.15
 
-Diesel 0.15 expands the runtime with structured fibers, resource management, synchronization primitives, and composable retry policies. The release also improves cancellation, the interpreter, and compile-time DSL generation.
+Diesel 0.15 expands the runtime with structured fibers, supervised background work, resource management, synchronization primitives, and composable retry policies. The release also improves cancellation, the interpreter, and compile-time DSL generation.
 
-- **Fibers and concurrency:** `fork()` now exposes a `Fiber` with `join()`, `cancel()`, and `poll()`. Parallel combinators have clearer structured-cancellation behavior and wait for canceled children to finish their finalizers.
+- **Fibers and concurrency:** `fork()` returns a `Fiber` with `join()`, `cancel()`, and `poll()`. Parallel combinators have structured cancellation: when a child fails, siblings are cancelled and their finalizers finish before the combined program completes.
+- **Supervised background work:** `Supervisor` lets programs outlive the computation that starts them while keeping their lifetime bounded by a resource scope. On release, a supervisor either cancels its running programs and waits for cleanup, or waits for them to finish naturally.
 - **Synchronization:** new `Queue` and `Semaphore` primitives provide cancelable, FIFO coordination. Queues can be bounded or unbounded, support non-blocking operations, and can be closed.
 - **Resource management:** `Resource` describes lazy acquisition/use/release lifecycles, supports composition, and releases resources in reverse acquisition order. `makeCase` and `bracketCase` expose the final `Outcome` to cleanup code.
 - **Retry policies and time:** `Schedule` provides reusable policies such as recurrence limits, spaced and exponential delays, jitter, caps, and input predicates. `Delay` represents bounded time intervals, while `Clock` makes time access and measurement available through the program context.
 - **Program lifecycle:** `Outcome` distinguishes success, typed failure, thrown exceptions, and cancellation. `Combine.onExit` and the case-aware resource combinators make exit handling more expressive.
 - **Runtime and DSL generation:** execution has been extracted into the dedicated `Interpreter`; the annotation processor adds support for varargs and methods that declare thrown exceptions, alongside improvements to generic type handling and validation.
-- **Examples and reliability:** new examples cover queues, producer/consumer workflows, background workers, resources, schedules, and semaphores. The release also includes extensive cancellation, resource, queue, and semaphore tests.
+- **Examples and reliability:** examples cover queues, producer/consumer workflows, background workers, resources, schedules, semaphores, and supervised tasks. The release also includes extensive cancellation, resource, queue, semaphore, and supervisor tests.
 
 > Diesel is under active development. APIs and behavior may change between releases.
 
@@ -31,6 +32,7 @@ Diesel 0.15 expands the runtime with structured fibers, resource management, syn
 - [Errors and recovery](#errors-and-recovery)
 - [Validation](#validation)
 - [Concurrency](#concurrency)
+- [Supervised background work](#supervised-background-work)
 - [Shared state and synchronization](#shared-state-and-synchronization)
 - [Resource management](#resource-management)
 - [Schedules and time](#schedules-and-time)
@@ -358,6 +360,34 @@ var result = parZip(
 
 Choose an executor appropriate to the work. Virtual threads are a good default for blocking I/O; a bounded platform-thread pool may be more appropriate for CPU-bound work or when you need an explicit concurrency limit.
 
+## Supervised background work
+
+A normal `fork()` creates a child fiber whose lifetime is linked to the program that starts it: when that parent is cancelled, the child is cancelled too. Use `Supervisor` when background work must be allowed to outlive the request or program that started it, while still having an explicit owner responsible for shutting it down.
+
+A supervisor is acquired as a `Resource`. This makes its scope explicit: when the resource is released, it stops accepting new programs and waits for every program it admitted to finish shutting down.
+
+```java
+var server = Supervisor.<MyContext, MyError>make().use(supervisor ->
+    pipe(
+        supervisor.supervise(sendNotification()),
+        _ -> handleRequest()
+    )
+);
+```
+
+The program returned by `supervise(program)` starts the work and returns its `Fiber`. The caller can keep that fiber to `join()`, `cancel()`, or `poll()` it. A supervised program's typed failures and exceptions do not fail the supervisor or other supervised programs; observe them through the returned fiber.
+
+There are two shutdown policies:
+
+- `Supervisor.make()` (equivalent to `make(false)`) cancels programs that are still running when the supervisor is released, then waits for their cancellation and finalizers to finish.
+- `Supervisor.make(true)` waits for supervised programs to finish naturally instead of cancelling them. Release can therefore wait indefinitely if one of them never completes.
+
+The release runs to completion even if the program using the supervisor is cancelled. While release is in progress, the supervisor is already closed, so attempts to start more work fail with `SupervisorClosedException`.
+
+A custom executor can be supplied with `Supervisor.make(await, executor)`, or per program with `supervise(program, executor)`. If an executor rejects a task, the returned fiber completes with that failure. A supervised program's own `fork()` children follow the ordinary fiber rules: they are cancelled if the supervised parent is cancelled, but can outlive it if it completes normally. If those descendants must share the supervisor's lifetime, supervise them explicitly as well.
+
+See [SupervisorExample.java](examples/SupervisorExample.java) for a complete example with a heartbeat that is cancelled on shutdown and notifications that are allowed to finish.
+
 ## Shared state and synchronization
 
 Diesel provides two small primitives for coordinating programs that share state.
@@ -461,7 +491,7 @@ Use `Program.async` when cancellation should stop waiting but the external opera
 
 ### Fork a program
 
-`fork()` runs a program asynchronously and returns a future for its result. The no-argument `fork()` uses Diesel's default executor; an overload accepts an `Executor`. The returned future is cancelable and tied to the fork's cancellation token.
+`fork()` runs a program asynchronously and returns a `Fiber<E, T>`. The no-argument overload uses Diesel's default executor; `fork(executor)` lets you choose one. Use `Fiber.join()` to await the result, `Fiber.cancel()` to cancel and wait for cleanup, and `Fiber.poll()` to inspect completion without waiting. The fiber is linked to the parent program's cancellation scope; use [Supervisor](#supervised-background-work) when the work must outlive its starter.
 
 ### Timeout and sleep
 
@@ -471,15 +501,16 @@ Use `Program.async` when cancellation should stop waiting but the external opera
 
 Cancellation is cooperative and integrated with the interpreter. A cancelled program stops at its next cancellation point, unwinds its continuation stack, and runs registered finalizers. A running arbitrary Java function is not forcibly stopped unless the operation itself supports interruption or cancellation. Fatal JVM errors such as `VirtualMachineError` (including `OutOfMemoryError` and `StackOverflowError`) are rethrown rather than converted into ordinary program failures; `catchAll` does not recover from them and finalizers are not run after such a fatal error.
 
-### Finalizers: `ensuring` and `onCancel`
+### Finalizers: `ensuring`, `onCancel`, and `onExit`
 
 - `ensuring(finalizer)` runs the finalizer after success, typed failure, an exception, or cancellation.
 - `onCancel(finalizer)` runs the finalizer only when the program is cancelled.
+- `onExit(finalizer)` runs a finalizer for every termination outcome and passes it an `Outcome<E, T>`: `Succeeded`, `Failed`, `Errored`, or `Canceled`.
 - Finalizers themselves are uncancelable, so cleanup is allowed to finish.
 
 ### Bracketed resources
 
-Use `bracket` when a resource must be acquired and reliably released:
+Use `bracket` when a resource must be acquired and reliably released. Use `bracketCase` when the release action also needs the final `Outcome` (for example, to commit on success and roll back otherwise):
 
 ```java
 var program = Program.bracket(
@@ -515,7 +546,7 @@ var query = connection.use(conn -> executeQuery(conn));
 
 Resources can be composed with `map`, `evalMap`, `evalTap`, `flatMap`, `combine`, and `either`. When resources are composed, they are released in reverse order of acquisition. `Resource.from(...)` can adapt `AutoCloseable` values or values with an explicit release action, and `Resource.background(program)` manages a background program for the duration of its use.
 
-Use `Resource.makeCase(acquire, release)` when cleanup depends on how the resource was used. The release function receives an `Outcome`, which distinguishes `Succeeded`, `Failed`, `Errored`, and `Canceled`; this is useful for committing a transaction on success and rolling it back otherwise. `Resource.makeFull` and `makeCaseFull` allow selected acquisition waits to be cancelable while keeping the acquisition/release protocol safe.
+Use `Resource.makeCase(acquire, release)` when cleanup depends on how the resource was used. The release function receives an `Outcome`, which distinguishes `Succeeded`, `Failed`, `Errored`, and `Canceled`; this is useful for committing a transaction on success and rolling it back otherwise. `Resource.makeFull` and `makeCaseFull` allow selected waits during acquisition to be cancelable while keeping the acquisition/release protocol safe. Acquisition is otherwise uncancelable once it starts, so successfully acquired resources can always be released. `Resource.background(program)` manages a background fiber for the duration of a resource use.
 
 ## Retries, repetition and timing
 
@@ -541,7 +572,7 @@ Retries and repetition re-evaluate the underlying program, so effects in that pr
 
 ### Schedules and time
 
-`Schedule<S, I>` is a reusable policy that decides whether to continue and how long to wait before the next attempt. Use it with `Program.retry(schedule)`, `Program.repeat(schedule)`, or `Resource.retry(schedule)`. Built-in policies include `stop()`, `forever()`, `recurs(n)`, `spaced(delay)`, and `exponential(base, factor)`. Policies can be combined with `and` and `or`, constrained with `whileInput` and `untilInput`, jittered, or capped with a maximum delay.
+`Schedule<S, I>` is a reusable policy that decides whether to continue and how long to wait before the next attempt. Use it with `Program.retry(schedule)`, `Program.repeat(schedule)`, or `Resource.retry(schedule)`. Built-in policies include `stop()`, `forever()`, `recurs(n)`, `spaced(delay)`, and `exponential(base, factor)`. Policies can be combined with `and` and `or`, constrained with `whileInput` and `untilInput`, jittered, or capped with a maximum delay. Retry policies handle typed program failures; exceptions thrown by the program are not typed failures and are not retried by `retry`.
 
 For example:
 
