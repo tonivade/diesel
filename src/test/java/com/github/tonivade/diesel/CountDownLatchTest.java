@@ -14,8 +14,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -151,5 +154,44 @@ class CountDownLatchTest {
         .andThen(latch.await());
 
     assertThat(program.evalOrElseThrow()).isEqualTo(Unit.unit());
+  }
+
+  @Test
+  void awaitDoesNotCompleteWhileTheCountIsPositive() {
+    var latch = CountDownLatch.of(2);
+
+    var program = latch.countDown().andThen(latch.await().timeout(Delay.ofMillis(50)));
+
+    assertThatThrownBy(program::evalOrElseThrow).isInstanceOf(TimeoutException.class);
+  }
+
+  @RepeatedTest(100)
+  void aCancelledCountDownStillWakesUpTheWaiters() {
+    var latch = CountDownLatch.of(1);
+    var waiter = latch.await().fork().evalOrElseThrow();
+    awaitWaiting(latch, 1);
+    var counter = latch.countDown().fork().evalOrElseThrow();
+    counter.cancel().evalOrElseThrow();
+
+    if (latch.getCount().evalOrElseThrow() == 0) {
+      assertThat(waiter.join().timeout(Delay.ofSeconds(2)).eval())
+          .isEqualTo(Result.success(Unit.unit()));
+    } else {
+      waiter.cancel().evalOrElseThrow();
+    }
+  }
+
+  private static void awaitWaiting(CountDownLatch latch, int expected) {
+    await(latch::waiting, expected);
+  }
+
+  private static void await(IntSupplier count, int expected) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (count.getAsInt() < expected) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("the programs never started waiting");
+      }
+      Thread.onSpinWait();
+    }
   }
 }

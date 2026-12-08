@@ -7,6 +7,7 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Combine.branch;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Program.supply;
+import static com.github.tonivade.diesel.Program.uncancelable;
 import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 
@@ -60,15 +61,14 @@ public final class CountDownLatch {
    * Once the count reaches zero, all waiting programs are released.
    */
   public <S, E> Program<S, E, Unit> countDown() {
-    return pipe(
-        count.modify(current ->
-            current > 0
-                ? tuple(current == 1, current - 1)
-                : tuple(false, 0)),
+    // uncancelable: once the count reaches zero, the waiters must be woken up
+    return uncancelable(_ -> pipe(
+        count.modify(current -> current > 0
+            ? tuple(current == 1, current - 1)
+            : tuple(false, 0)),
         branch(
-            () -> pipe(done.complete(Unit.unit()), _ -> unit()),
-            Program::unit)
-        );
+            () -> done.<S, E>complete(Unit.unit()).discard(),
+            Program::unit)));
   }
 
   /**
@@ -76,6 +76,10 @@ public final class CountDownLatch {
    */
   public <S, E> Program<S, E, Integer> getCount() {
     return count.get();
+  }
+
+  int waiting() {
+    return done.waiting();
   }
 
   @Override
