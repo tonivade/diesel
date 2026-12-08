@@ -13,7 +13,6 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 
 import java.io.Serial;
-import java.util.Objects;
 
 /**
  * A synchronization aid that allows a set of programs to wait for each other
@@ -79,15 +78,11 @@ public final class CyclicBarrier {
   public <S, E> Program<S, E, Unit> await() {
     return uncancelable(poll -> pipe(
         this.<S, E>arrive(),
-        arrival -> pipe(
-            arrival.last()
-                ? arrival.generation().signal().<S, E>complete(Passed.INSTANCE).discard()
-                : Program.<S, E>unit(),
-            _ -> poll.apply(
+        arrival -> arrival.last()
+            ? arrival.generation().signal().<S, E>complete(Signal.PASSED).discard()
+            : poll.apply(
                 this.<S, E>awaitSignal(arrival.generation())
-                    .onCancel(breakGeneration(arrival.generation())))
-        )
-    ));
+                    .onCancel(breakGeneration(arrival.generation())))));
   }
 
   /**
@@ -135,8 +130,8 @@ public final class CyclicBarrier {
     return pipe(
         generation.signal().get(),
         signal -> switch (signal) {
-          case Passed _ -> unit();
-          case Broken broken -> raise(broken::cause);
+          case PASSED -> unit();
+          case BROKEN -> raise(BrokenBarrierException::new);
         }
     );
   }
@@ -159,7 +154,7 @@ public final class CyclicBarrier {
         }),
         branch(
             () -> generation.signal()
-                .<S, Void>complete(new Broken(new BrokenBarrierException()))
+                .<S, Void>complete(Signal.BROKEN)
                 .discard(),
             Program::<S, Void>unit)
     ));
@@ -182,16 +177,9 @@ public final class CyclicBarrier {
 
   private record Arrival(Generation generation, boolean last) {}
 
-  private sealed interface Signal {}
-
-  private enum Passed implements Signal {
-    INSTANCE
-  }
-
-  private record Broken(Throwable cause) implements Signal {
-    private Broken {
-      Objects.requireNonNull(cause);
-    }
+  private enum Signal {
+    PASSED,
+    BROKEN
   }
 
   /**
