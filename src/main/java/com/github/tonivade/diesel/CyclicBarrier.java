@@ -74,6 +74,7 @@ public final class CyclicBarrier {
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @return a program that waits for the other participants
+   * @throws BrokenBarrierException when a participan is cancelled
    */
   public <S, E> Program<S, E, Unit> await() {
     return uncancelable(poll -> pipe(
@@ -99,17 +100,15 @@ public final class CyclicBarrier {
   /**
    * Returns the number of participants required to trip the barrier.
    *
-   * @param <S> the type of the state
-   * @param <E> the type of the error
-   * @return a program that returns the number of participants
+   * @return the number of participants
    */
-  public <S, E> Program<S, E, Integer> getParties() {
-    return supply(() -> parties);
+  public int getParties() {
+    return parties;
   }
 
   private <S, E> Program<S, E, Arrival> arrive() {
     return state.modify(current -> {
-      Generation generation = current.current();
+      var generation = current.current();
       int waiting = generation.waiting() + 1;
 
       if (waiting == parties) {
@@ -142,8 +141,8 @@ public final class CyclicBarrier {
    * <p>The state transition and notification are uncancelable. This prevents
    * a generation from being marked as broken without waking its participants.
    */
-  private <S, E> Program<S, Void, Unit> breakGeneration(Generation generation) {
-    return uncancelable(_ -> pipe(
+  private <S> Program<S, Void, Unit> breakGeneration(Generation generation) {
+    return pipe(
         state.modify(current -> {
           if (current.current().signal() == generation.signal()) {
             return tuple(
@@ -153,11 +152,9 @@ public final class CyclicBarrier {
           return tuple(false, current);
         }),
         branch(
-            () -> generation.signal()
-                .<S, Void>complete(Signal.BROKEN)
-                .discard(),
+            () -> generation.signal().<S, Void>complete(Signal.BROKEN).discard(),
             Program::<S, Void>unit)
-    ));
+    );
   }
 
   // Visible for testing.
@@ -167,8 +164,7 @@ public final class CyclicBarrier {
 
   @Override
   public String toString() {
-    return "CyclicBarrier[parties=%d, waiting=%d]"
-        .formatted(parties, waiting());
+    return "CyclicBarrier[parties=%d, waiting=%d]".formatted(parties, waiting());
   }
 
   private record State(Generation current) {}
@@ -190,6 +186,9 @@ public final class CyclicBarrier {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Creates the exception with the message "barrier generation was broken".
+     */
     public BrokenBarrierException() {
       super("barrier generation was broken");
     }

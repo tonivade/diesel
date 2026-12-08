@@ -36,7 +36,7 @@ class CyclicBarrierTest {
     var second = program.evalOrElseThrow();
 
     assertThat(first).isNotSameAs(second);
-    assertThat(first.getParties().evalOrElseThrow()).isEqualTo(2);
+    assertThat(first.getParties()).isEqualTo(2);
     assertThat(second.getWaiting().evalOrElseThrow()).isZero();
   }
 
@@ -44,7 +44,7 @@ class CyclicBarrierTest {
   void getPartiesReturnsTheConfiguredNumber() {
     var barrier = CyclicBarrier.of(3);
 
-    assertThat(barrier.getParties().evalOrElseThrow()).isEqualTo(3);
+    assertThat(barrier.getParties()).isEqualTo(3);
   }
 
   @Test
