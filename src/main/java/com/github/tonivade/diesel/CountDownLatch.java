@@ -78,6 +78,7 @@ public final class CountDownLatch {
     return count.get();
   }
 
+  // visible for testing
   int waiting() {
     return done.waiting();
   }

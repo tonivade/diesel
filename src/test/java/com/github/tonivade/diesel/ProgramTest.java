@@ -1028,6 +1028,12 @@ class ProgramTest {
     assertThat(program.eval()).isEqualTo(Result.success(1));
   }
 
+  @Test
+  void successWithUnitReturnsUnitProgram() {
+    assertThat(Program.success(Unit.unit()))
+        .isSameAs(Program.unit());
+  }
+
   record Tuple<A, B>(@Nullable A a, @Nullable B b) {}
 
   static Program<TestDsl.Service, TestDsl.TestError, Integer> newOperation() {

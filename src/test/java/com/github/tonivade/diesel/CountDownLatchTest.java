@@ -143,6 +143,7 @@ class CountDownLatchTest {
         .flatMap(identity());
 
     assertThat(program.evalOrElseThrow()).isZero();
+    assertThat(latch.waiting()).isZero();
   }
 
   @Test
