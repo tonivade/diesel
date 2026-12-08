@@ -1,6 +1,5 @@
 ///usr/bin/env jbang "$0" "$@" ; exit $?
-//DEPS com.github.tonivade:diesel:${diesel.version:0.15-SNAPSHOT}
-//REPOS mavenlocal,mavencentral
+//DEPS com.github.tonivade:diesel:0.16-SNAPSHOT
 
 /*
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
