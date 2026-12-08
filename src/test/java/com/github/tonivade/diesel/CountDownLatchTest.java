@@ -1,0 +1,198 @@
+/*
+ * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
+ * Distributed under the terms of the MIT License
+ */
+package com.github.tonivade.diesel;
+
+import static com.github.tonivade.diesel.Combine.delayed;
+import static com.github.tonivade.diesel.Concurrent.parAll;
+import static com.github.tonivade.diesel.Concurrent.parSequence;
+import static com.github.tonivade.diesel.Concurrent.parZip;
+import static com.github.tonivade.diesel.Program.success;
+import static java.util.function.Function.identity;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.IntSupplier;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.RepeatedTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(value = 10, unit = TimeUnit.SECONDS)
+class CountDownLatchTest {
+
+  @Test
+  void ofRejectsNegativeCount() {
+    assertThatThrownBy(() -> CountDownLatch.of(-1))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void makeCreatesANewLatchForEachEvaluation() {
+    var program = CountDownLatch.make(1);
+
+    var first = program.evalOrElseThrow();
+    var second = program.evalOrElseThrow();
+
+    first.countDown().evalOrElseThrow();
+
+    assertThat(first.getCount().evalOrElseThrow()).isZero();
+    assertThat(second.getCount().evalOrElseThrow()).isEqualTo(1);
+  }
+
+  @Test
+  void getCountReturnsTheInitialCount() {
+    var latch = CountDownLatch.of(3);
+
+    assertThat(latch.getCount().evalOrElseThrow()).isEqualTo(3);
+  }
+
+  @Test
+  void countDownDecreasesTheCount() {
+    var latch = CountDownLatch.of(2);
+
+    latch.countDown().evalOrElseThrow();
+
+    assertThat(latch.getCount().evalOrElseThrow()).isEqualTo(1);
+
+    latch.countDown().evalOrElseThrow();
+
+    assertThat(latch.getCount().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void countDownDoesNotGoBelowZero() {
+    var latch = CountDownLatch.of(1);
+
+    latch.countDown().evalOrElseThrow();
+    latch.countDown().evalOrElseThrow();
+    latch.countDown().evalOrElseThrow();
+
+    assertThat(latch.getCount().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void awaitReturnsImmediatelyWhenCountIsZero() {
+    var latch = CountDownLatch.of(0);
+
+    assertThat(latch.await().andThen(success("done")).evalOrElseThrow())
+        .isEqualTo("done");
+  }
+
+  @Test
+  void awaitWaitsUntilCountReachesZero() {
+    var latch = CountDownLatch.of(1);
+
+    var program = parZip(
+        latch.await().andThen(success("done")),
+        delayed(Delay.ofMillis(50), latch.countDown()),
+        (result, _) -> result);
+
+    assertThat(program.evalOrElseThrow()).isEqualTo("done");
+    assertThat(latch.getCount().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void allWaitersAreReleasedWhenCountReachesZero() {
+    var latch = CountDownLatch.of(1);
+
+    var waiters = IntStream.range(0, 100)
+        .mapToObj(_ -> latch.await())
+        .toList();
+
+    var program = parZip(
+        parSequence(waiters),
+        delayed(Delay.ofMillis(50), latch.countDown()),
+        (results, _) -> results);
+
+    assertThat(program.evalOrElseThrow()).hasSize(100);
+  }
+
+  @Test
+  void concurrentCountDownsAreNotLost() {
+    int count = 1000;
+    var latch = CountDownLatch.of(count);
+
+    var decrements = IntStream.range(0, count)
+        .mapToObj(_ -> latch.countDown())
+        .toList();
+
+    parAll(decrements).evalOrElseThrow();
+
+    assertThat(latch.getCount().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void aCancelledWaiterDoesNotAffectTheLatch() {
+    var latch = CountDownLatch.of(1);
+
+    var cancelled = latch.await()
+        .timeout(Delay.ofMillis(50))
+        .catchAll(_ -> Program.unit());
+
+    var program = parZip(
+        cancelled,
+        delayed(
+            Delay.ofMillis(100),
+            latch.countDown().andThen(latch.await())),
+        (_, _) -> latch.getCount())
+        .flatMap(identity());
+
+    assertThat(program.evalOrElseThrow()).isZero();
+    assertThat(latch.waiting()).isZero();
+  }
+
+  @Test
+  void awaitCanBeCalledAfterTheLatchHasReachedZero() {
+    var latch = CountDownLatch.of(1);
+
+    var program = latch.countDown()
+        .andThen(latch.await())
+        .andThen(latch.await());
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(Unit.unit());
+  }
+
+  @Test
+  void awaitDoesNotCompleteWhileTheCountIsPositive() {
+    var latch = CountDownLatch.of(2);
+
+    var program = latch.countDown().andThen(latch.await().timeout(Delay.ofMillis(50)));
+
+    assertThatThrownBy(program::evalOrElseThrow).isInstanceOf(TimeoutException.class);
+  }
+
+  @RepeatedTest(100)
+  void aCancelledCountDownStillWakesUpTheWaiters() {
+    var latch = CountDownLatch.of(1);
+    var waiter = latch.await().fork().evalOrElseThrow();
+    awaitWaiting(latch, 1);
+    var counter = latch.countDown().fork().evalOrElseThrow();
+    counter.cancel().evalOrElseThrow();
+
+    if (latch.getCount().evalOrElseThrow() == 0) {
+      assertThat(waiter.join().timeout(Delay.ofSeconds(2)).eval())
+          .isEqualTo(Result.success(Unit.unit()));
+    } else {
+      waiter.cancel().evalOrElseThrow();
+    }
+  }
+
+  private static void awaitWaiting(CountDownLatch latch, int expected) {
+    await(latch::waiting, expected);
+  }
+
+  private static void await(IntSupplier count, int expected) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (count.getAsInt() < expected) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("the programs never started waiting");
+      }
+      Thread.onSpinWait();
+    }
+  }
+}
