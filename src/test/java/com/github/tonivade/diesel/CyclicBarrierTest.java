@@ -1,0 +1,169 @@
+
+/*
+ * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
+ * Distributed under the terms of the MIT License
+ */
+package com.github.tonivade.diesel;
+
+import static com.github.tonivade.diesel.Concurrent.parSequence;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(value = 10, unit = TimeUnit.SECONDS)
+class CyclicBarrierTest {
+
+  @Test
+  void ofRejectsNonPositiveParties() {
+    assertThatThrownBy(() -> CyclicBarrier.of(0))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(() -> CyclicBarrier.of(-1))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void makeCreatesANewBarrierForEachEvaluation() {
+    var program = CyclicBarrier.make(2);
+
+    var first = program.evalOrElseThrow();
+    var second = program.evalOrElseThrow();
+
+    assertThat(first).isNotSameAs(second);
+    assertThat(first.getParties().evalOrElseThrow()).isEqualTo(2);
+    assertThat(second.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void getPartiesReturnsTheConfiguredNumber() {
+    var barrier = CyclicBarrier.of(3);
+
+    assertThat(barrier.getParties().evalOrElseThrow()).isEqualTo(3);
+  }
+
+  @Test
+  void awaitReleasesAllParticipantsWhenTheLastOneArrives() {
+    var barrier = CyclicBarrier.of(3);
+
+    var result = parSequence(List.of(
+        barrier.await(),
+        barrier.await(),
+        barrier.await()
+    )).evalOrElseThrow();
+
+    assertThat(result).hasSize(3);
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void barrierCanBeReusedAcrossGenerations() {
+    var barrier = CyclicBarrier.of(3);
+
+    runGeneration(barrier);
+    runGeneration(barrier);
+    runGeneration(barrier);
+
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void cancellingAWaitingParticipantBreaksItsGeneration() {
+    var barrier = CyclicBarrier.of(3);
+
+    var first = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    var second = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    awaitWaiting(barrier, 2);
+
+    first.cancel().evalOrElseThrow();
+
+    assertThatThrownBy(() -> second.join().evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void barrierCanBeReusedAfterABrokenGeneration() {
+    var barrier = CyclicBarrier.of(3);
+
+    var first = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    var second = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    awaitWaiting(barrier, 2);
+
+    first.cancel().evalOrElseThrow();
+
+    assertThatThrownBy(() -> second.join().evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+
+    // The broken generation must not affect the next one.
+    runGeneration(barrier);
+
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void cancellingOneParticipantDoesNotBreakANewGeneration() {
+    var barrier = CyclicBarrier.of(2);
+
+    var first = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    awaitWaiting(barrier, 1);
+
+    var second = barrier.<Void, Throwable>await()
+        .fork()
+        .evalOrElseThrow();
+
+    // Both participants have arrived. The generation has already advanced.
+    assertThat(second.join().evalOrElseThrow()).isEqualTo(Unit.unit());
+
+    first.cancel().evalOrElseThrow();
+
+    // The cancellation cannot break the next generation.
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  private static void runGeneration(CyclicBarrier barrier) {
+    var result = parSequence(List.of(
+        barrier.<Void, Throwable>await(),
+        barrier.<Void, Throwable>await(),
+        barrier.<Void, Throwable>await()
+    )).evalOrElseThrow();
+
+    assertThat(result).hasSize(3);
+  }
+
+  private static void awaitWaiting(CyclicBarrier barrier, int expected) {
+    await(barrier::waiting, expected);
+  }
+
+  private static void await(IntSupplier count, int expected) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+
+    while (count.getAsInt() < expected) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("the programs never started waiting");
+      }
+      Thread.onSpinWait();
+    }
+  }
+}
