@@ -27,15 +27,22 @@ import java.io.Serial;
  *
  * <p>The state and error types are parameters of each operation rather than
  * of the barrier itself.
+ *
+ * <p>The types of the state and the error aren't parameters of the class but of each operation,
+ * so the same barrier can be used in programs of any state and error type. Java infers them from
+ * where the program is used, which a chained call doesn't tell: in
+ * {@code barrier.await().map(...)} they are inferred as {@code Object}. Pass the program to a
+ * {@link Combine} helper instead, like {@code pipe(barrier.await(), _ -> ...)}, or give the
+ * types, like {@code barrier.<Void, String>await().map(...)}.
  */
 public final class CyclicBarrier {
 
   private final int parties;
-  private final Ref<State> state;
+  private final Ref<Generation> state;
 
   private CyclicBarrier(int parties) {
     this.parties = parties;
-    this.state = Ref.of(new State(new Generation(0, Deferred.create())));
+    this.state = Ref.of(new Generation(0, Deferred.create()));
   }
 
   /**
@@ -43,7 +50,7 @@ public final class CyclicBarrier {
    *
    * @param parties the number of participants required to trip the barrier
    * @return a new barrier
-   * @throws IllegalArgumentException if parties is not positive
+   * @throws IllegalArgumentException if {@code parties} is not positive
    */
   public static CyclicBarrier of(int parties) {
     if (parties <= 0) {
@@ -59,6 +66,7 @@ public final class CyclicBarrier {
    * @param <E> the type of the error
    * @param parties the number of participants required to trip the barrier
    * @return a program that creates a fresh barrier when evaluated
+   * @throws IllegalArgumentException if {@code parties} is not positive
    */
   public static <S, E> Program<S, E, CyclicBarrier> make(int parties) {
     return supply(() -> of(parties));
@@ -74,7 +82,7 @@ public final class CyclicBarrier {
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @return a program that waits for the other participants
-   * @throws BrokenBarrierException when a participan is cancelled
+   * @throws BrokenBarrierException when a participant is cancelled
    */
   public <S, E> Program<S, E, Unit> await() {
     return uncancelable(poll -> pipe(
@@ -94,7 +102,7 @@ public final class CyclicBarrier {
    * @return a program that returns the number of waiting participants
    */
   public <S, E> Program<S, E, Integer> getWaiting() {
-    return state.<S, E>get().map(current -> current.current().waiting());
+    return state.<S, E>get().map(current -> current.waiting());
   }
 
   /**
@@ -107,8 +115,7 @@ public final class CyclicBarrier {
   }
 
   private <S, E> Program<S, E, Arrival> arrive() {
-    return state.modify(current -> {
-      var generation = current.current();
+    return state.modify(generation -> {
       int waiting = generation.waiting() + 1;
 
       if (waiting == parties) {
@@ -116,12 +123,12 @@ public final class CyclicBarrier {
         // The previous generation is signalled after this atomic transition.
         return tuple(
             new Arrival(generation, true),
-            new State(new Generation(0, Deferred.create())));
+            new Generation(0, Deferred.create()));
       }
 
       return tuple(
           new Arrival(generation, false),
-          new State(new Generation(waiting, generation.signal())));
+          new Generation(waiting, generation.signal()));
     });
   }
 
@@ -144,10 +151,10 @@ public final class CyclicBarrier {
   private <S> Program<S, Void, Unit> breakGeneration(Generation generation) {
     return pipe(
         state.modify(current -> {
-          if (current.current().signal() == generation.signal()) {
+          if (current.signal() == generation.signal()) {
             return tuple(
                 true,
-                new State(new Generation(0, Deferred.create())));
+                new Generation(0, Deferred.create()));
           }
           return tuple(false, current);
         }),
@@ -159,15 +166,13 @@ public final class CyclicBarrier {
 
   // Visible for testing.
   int waiting() {
-    return state.get().evalOrElseThrow().current().waiting();
+    return state.get().evalOrElseThrow().waiting();
   }
 
   @Override
   public String toString() {
-    return "CyclicBarrier[parties=%d, waiting=%d]".formatted(parties, waiting());
+    return "CyclicBarrier[parties=%d]".formatted(parties);
   }
-
-  private record State(Generation current) {}
 
   private record Generation(int waiting, Deferred<Signal> signal) {}
 
