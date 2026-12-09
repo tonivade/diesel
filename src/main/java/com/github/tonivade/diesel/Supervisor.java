@@ -178,6 +178,17 @@ public final class Supervisor {
     });
   }
 
+  // visible for testing: the programs that haven't finished yet
+  int running() {
+    return scope.forkCount();
+  }
+
+  // visible for testing: the programs still listening to the release, which must leave when they
+  // finish, or a long-lived supervisor would keep one for each program it has ever started
+  int listening() {
+    return scope.callbackCount();
+  }
+
   @Override
   public String toString() {
     return "Supervisor(" + (closed ? "closed" : "open") + ")";

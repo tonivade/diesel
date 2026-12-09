@@ -102,6 +102,16 @@ final class CancelToken {
     }
   }
 
+  // visible for testing
+  int forkCount() {
+    return forks.size();
+  }
+
+  // visible for testing
+  int callbackCount() {
+    return callbacks.size();
+  }
+
   /**
    * Registers an action to run when the token is cancelled, it runs immediately if the token is
    * already cancelled.

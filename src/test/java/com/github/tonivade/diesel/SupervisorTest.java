@@ -7,17 +7,21 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Combine.delayed;
 import static com.github.tonivade.diesel.Combine.ensuring;
 import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Combine.traverse;
 import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
 import static com.github.tonivade.diesel.Program.raise;
 import static com.github.tonivade.diesel.Program.success;
+import static com.github.tonivade.diesel.Program.supply;
 import static com.github.tonivade.diesel.Program.task;
+import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.github.tonivade.diesel.Supervisor.SupervisorClosedException;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -27,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntSupplier;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -215,6 +221,45 @@ class SupervisorTest {
 
       assertThat(cancelled).as("cancelled in iteration %s", i).hasValue(0);
       assertThat(completed).as("completed in iteration %s", i).hasValue(admitted.get());
+    }
+  }
+
+  @Test
+  void anOpenSupervisorDoesNotKeepTheProgramsThatHaveFinished() {
+    Program<Void, String, Unit> succeeding = Program.unit();
+    Program<Void, String, Unit> failing = failure("error");
+    Program<Void, String, Unit> throwing = raise(IllegalStateException::new);
+    Program<Void, String, Unit> running = never();
+    var programs = List.of(succeeding, failing, throwing, running);
+
+    var program = Supervisor.<Void, String>make().use(
+        supervisor -> pipe(
+            traverse(
+                i -> {
+                  var fiber = supervisor.supervise(programs.get(i % 4));
+                  // the ones that never finish are cancelled, some of them before they start
+                  return i % 4 == 3 ? pipe(fiber, f -> pipe(f.cancel(), _ -> success(f))) : fiber;
+                },
+                IntStream.range(0, 1000).boxed().toList()),
+            // still open: all of them have finished, so nothing must be left in the supervisor
+            _ -> supply(() -> {
+              awaitZero(supervisor::running);
+              awaitZero(supervisor::listening);
+              return tuple(supervisor.running(), supervisor.listening());
+            })));
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(tuple(0, 0));
+  }
+
+  // the fibers leave the supervisor right after they complete, maybe after the program that
+  // waited for them has continued
+  private static void awaitZero(IntSupplier count) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (count.getAsInt() > 0) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("still " + count.getAsInt() + " left in the supervisor");
+      }
+      Thread.onSpinWait();
     }
   }
 
