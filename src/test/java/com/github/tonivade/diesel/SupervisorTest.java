@@ -225,6 +225,74 @@ class SupervisorTest {
   }
 
   @Test
+  void aNestedSupervisorWithAwaitKeepsItsPolicyWhenTheOuterOneCancels() {
+    var started = new CountDownLatch(1);
+    var finished = new AtomicBoolean();
+    var innerWork = pipe(
+        task(started::countDown),
+        _ -> delayed(Delay.ofMillis(200), task(() -> finished.set(true))));
+    // a supervisor with await, created inside a program supervised by another one
+    var outerWork = Supervisor.make(true).use(
+        inner -> pipe(inner.supervise(innerWork), _ -> never()));
+
+    var program = Supervisor.make().use(
+        outer -> pipe(outer.supervise(outerWork), _ -> task(() -> await(started))));
+
+    program.evalOrElseThrow();
+
+    // the outer release cancels the outer work, and its inner release waits for the inner work
+    assertThat(finished).isTrue();
+  }
+
+  @Test
+  void cancellingOneFiberDoesNotAffectTheSupervisorNorTheOtherPrograms() {
+    var started = new CountDownLatch(1);
+    var finalized = new AtomicBoolean();
+    var cancelled = ensuring(
+        pipe(task(started::countDown), _ -> never()),
+        task(() -> finalized.set(true)));
+    var other = delayed(Delay.ofMillis(100), success(42));
+
+    // with await: the release must not wait for the fiber that was cancelled
+    var program = Supervisor.make(true).use(
+        supervisor -> pipe(
+            supervisor.supervise(cancelled),
+            fiber -> pipe(task(() -> await(started)), _ -> fiber.cancel(), _ -> fiber.poll()),
+            outcome -> pipe(
+                supervisor.supervise(other),
+                Fiber::join,
+                value -> success(tuple(outcome, value)))));
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(tuple(Optional.of(Outcome.canceled()), 42));
+    assertThat(finalized).isTrue();
+  }
+
+  @Test
+  void aSupervisedProgramCantSuperviseAnotherOneWhileTheReleaseWaits() {
+    var rejected = new AtomicReference<SupervisorClosedException>();
+
+    // with await, the release waits for the program, which keeps supervising until it's rejected
+    var program = Supervisor.make(true).use(
+        supervisor -> pipe(
+            supervisor.supervise(task(() -> {
+              // bounded, so a supervisor that never rejects it makes the test fail instead of hang
+              var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+              try {
+                while (System.nanoTime() < deadline) {
+                  supervisor.supervise(Program.unit()).evalOrElseThrow();
+                }
+              } catch (SupervisorClosedException e) {
+                rejected.set(e);
+              }
+            })),
+            _ -> Program.unit()));
+
+    program.evalOrElseThrow();
+
+    assertThat(rejected).doesNotHaveNullValue();
+  }
+
+  @Test
   void anOpenSupervisorDoesNotKeepTheProgramsThatHaveFinished() {
     Program<Void, String, Unit> succeeding = Program.unit();
     Program<Void, String, Unit> failing = failure("error");
