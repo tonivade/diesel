@@ -1592,8 +1592,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * keeps it from completing.
    *
    * <p>A fiber that escapes the program that forked it, like one returned as its result, is
-   * cancelled when that program ends, unless it has no parent. Use {@link #forkDaemon()} or a
-   * {@link Supervisor} for a program that must outlive the one that forks it.
+   * cancelled when that program ends, unless it has no parent. Even if it has already finished,
+   * it ends as cancelled if it's still running its finalizers then, and its result is lost. Use
+   * {@link #forkDaemon()} or a {@link Supervisor} for a program that must outlive the one that
+   * forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
@@ -1631,8 +1633,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * keeps it from completing.
    *
    * <p>A fiber that escapes the program that forked it, like one returned as its result, is
-   * cancelled when that program ends, unless it has no parent. Use {@link #forkDaemon()} or a
-   * {@link Supervisor} for a program that must outlive the one that forks it.
+   * cancelled when that program ends, unless it has no parent. Even if it has already finished,
+   * it ends as cancelled if it's still running its finalizers then, and its result is lost. Use
+   * {@link #forkDaemon()} or a {@link Supervisor} for a program that must outlive the one that
+   * forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
