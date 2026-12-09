@@ -6,19 +6,26 @@ package com.github.tonivade.diesel;
 
 import static com.github.tonivade.diesel.Combine.ensuring;
 import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Combine.traverse;
 import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.forkDaemon;
+import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.task;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntSupplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -129,6 +136,172 @@ class StructuredForkTest {
     // the thread has been released
     var other = pipe(fork(success(7), singleThread), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2)));
     assertThat(other.evalOrElseThrow()).isEqualTo(7);
+  }
+
+  @Test
+  void theForksOfAForkAreCancelledWhenTheParentFinishes() {
+    var started = new CountDownLatch(2);
+    var stopped = new AtomicInteger();
+    Program<Void, Void, Unit> grandchild = ensuring(pipe(task(started::countDown), _ -> never()), task(stopped::incrementAndGet));
+    // the child keeps running after forking the grandchild, so the grandchild is only stopped through it
+    Program<Void, Void, Unit> child = ensuring(pipe(fork(grandchild), _ -> task(started::countDown), _ -> never()), task(stopped::incrementAndGet));
+    Program<Void, Void, Unit> parent = pipe(fork(child), _ -> task(() -> await(started)));
+
+    pipe(fork(parent), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))).evalOrElseThrow();
+
+    assertThat(stopped).hasValue(2);
+  }
+
+  @Test
+  void aFailingChildDoesNotFailItsParent() {
+    Program<Void, String, Unit> child = failure("error");
+    // the parent waits until the child has failed, without joining it
+    Program<Void, String, Fiber<String, Unit>> parent = pipe(fork(child), fiber -> pipe(task(() -> awaitDone(fiber)), _ -> success(fiber)));
+
+    var failing = pipe(fork(parent), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))).evalOrElseThrow();
+
+    // the parent succeeds, and the error is still in the fiber of the child
+    assertThat(failing.poll().evalOrElseThrow()).isEqualTo(Optional.of(Outcome.failed("error")));
+  }
+
+  @Test
+  void aForkInTheFinalizerOfAChildIsNotCancelledWhenTheParentFinishes() {
+    var started = new CountDownLatch(1);
+    var escapedStarted = new CountDownLatch(1);
+    var escaped = new AtomicReference<Fiber<Void, Unit>>();
+    Program<Void, Void, Unit> background = pipe(task(escapedStarted::countDown), _ -> never());
+    // the finalizer runs in an uncancelable region, so its fork has no parent
+    Program<Void, Void, Unit> child = ensuring(pipe(task(started::countDown), _ -> never()), pipe(fork(background), fiber -> task(() -> escaped.set(fiber))));
+    Program<Void, Void, Unit> parent = pipe(fork(child), _ -> task(() -> await(started)));
+
+    pipe(fork(parent), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))).evalOrElseThrow();
+
+    var fiber = requireNonNull(escaped.get());
+    await(escapedStarted);
+    assertThat(fiber.poll().evalOrElseThrow()).isEmpty();
+    fiber.cancel().evalOrElseThrow();
+  }
+
+  @Test
+  void aDaemonJoinedByItsParentIsNotCancelledWithIt() {
+    var started = new CountDownLatch(1);
+    var joining = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    var escaped = new AtomicReference<Fiber<Void, Unit>>();
+    Program<Void, Void, Unit> daemon = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    Program<Void, Void, Unit> parent = pipe(
+        forkDaemon(daemon),
+        fiber -> pipe(task(() -> escaped.set(fiber)), _ -> task(joining::countDown), _ -> fiber.join()));
+
+    var parentFiber = fork(parent).evalOrElseThrow();
+    await(started);
+    await(joining);
+    parentFiber.cancel().evalOrElseThrow();
+
+    // the cancellation stops the parent waiting, but not the daemon it waits for
+    assertThat(parentFiber.poll().evalOrElseThrow()).isEqualTo(Optional.of(Outcome.canceled()));
+    var fiber = requireNonNull(escaped.get());
+    assertThat(fiber.poll().evalOrElseThrow()).isEmpty();
+    assertThat(stopped).isFalse();
+    fiber.cancel().evalOrElseThrow();
+    assertThat(stopped).isTrue();
+  }
+
+  @Test
+  void aDaemonIsNotCancelledWithItsParent() {
+    var started = new CountDownLatch(1);
+    var forked = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    var escaped = new AtomicReference<Fiber<Void, Unit>>();
+    Program<Void, Void, Unit> daemon = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    Program<Void, Void, Unit> parent = pipe(
+        forkDaemon(daemon),
+        fiber -> task(() -> escaped.set(fiber)),
+        _ -> task(forked::countDown),
+        _ -> never());
+
+    var parentFiber = fork(parent).evalOrElseThrow();
+    await(started);
+    await(forked);
+    parentFiber.cancel().evalOrElseThrow();
+
+    assertThat(stopped).isFalse();
+    var fiber = requireNonNull(escaped.get());
+    fiber.cancel().evalOrElseThrow();
+    assertThat(stopped).isTrue();
+  }
+
+  @Test
+  void aDaemonForkedByASupervisedProgramOutlivesTheSupervisor() {
+    var started = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    var escaped = new AtomicReference<Fiber<Void, Unit>>();
+    Program<Void, Void, Unit> daemon = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    Program<Void, Void, Unit> supervised = pipe(forkDaemon(daemon), fiber -> task(() -> escaped.set(fiber)), _ -> task(() -> await(started)));
+
+    Supervisor.<Void, Void>make().use(
+        supervisor -> pipe(supervisor.supervise(supervised), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))))
+        .evalOrElseThrow();
+
+    // the supervisor has been released, but it never had the daemon
+    assertThat(stopped).isFalse();
+    var fiber = requireNonNull(escaped.get());
+    fiber.cancel().evalOrElseThrow();
+    assertThat(stopped).isTrue();
+  }
+
+  @Test
+  void aSupervisedProgramLeavesNothingInTheSupervisorWhenItsForksAreCancelled() {
+    var started = new CountDownLatch(4);
+    Program<Void, Void, Unit> grandchild = pipe(task(started::countDown), _ -> never());
+    Program<Void, Void, Unit> child = pipe(fork(grandchild), _ -> task(started::countDown), _ -> never());
+    Program<Void, Void, Unit> supervised = pipe(fork(child), _ -> fork(child), _ -> task(() -> await(started)));
+
+    Supervisor.<Void, Void>make().use(
+        supervisor -> pipe(
+            supervisor.supervise(supervised),
+            fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2)),
+            _ -> task(() -> {
+              awaitZero(supervisor::running);
+              awaitZero(supervisor::listening);
+            })))
+        .evalOrElseThrow();
+  }
+
+  @Test
+  void aParentDoesNotWaitForSeveralForksQueuedBehindItOnASingleThreadExecutor() {
+    var ran = new AtomicInteger();
+    Program<Void, Void, Unit> parent = pipe(
+        traverse(_ -> fork(task(ran::incrementAndGet), singleThread), List.of(1, 2, 3, 4, 5)),
+        _ -> Program.unit());
+
+    var program = pipe(fork(parent, singleThread), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2)));
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(Unit.unit());
+    assertThat(ran).hasValue(0);
+    // the cancelled forks don't keep the thread
+    var other = pipe(fork(success(7), singleThread), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2)));
+    assertThat(other.evalOrElseThrow()).isEqualTo(7);
+  }
+
+  private static void awaitDone(Fiber<?, ?> fiber) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (fiber.poll().evalOrElseThrow().isEmpty()) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("the fiber never finished");
+      }
+      Thread.onSpinWait();
+    }
+  }
+
+  private static void awaitZero(IntSupplier count) {
+    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (count.getAsInt() > 0) {
+      if (System.nanoTime() > deadline) {
+        throw new AssertionError("still " + count.getAsInt() + " left");
+      }
+      Thread.onSpinWait();
+    }
   }
 
   private static void await(CountDownLatch latch) {
