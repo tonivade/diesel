@@ -21,12 +21,9 @@ import java.io.Serial;
  * <p>The barrier is cyclic: after all participants arrive, they are released
  * and a new generation starts automatically.
  *
- * <p>If a participant is cancelled while waiting, its generation is broken.
- * All other participants waiting in that generation fail with
+ * <p>If a participant is cancelled while waiting, like when its {@code timeout} expires, its
+ * generation is broken. All other participants waiting in that generation fail with
  * {@link BrokenBarrierException}. The next generation remains usable.
- *
- * <p>The state and error types are parameters of each operation rather than
- * of the barrier itself.
  *
  * <p>The types of the state and the error aren't parameters of the class but of each operation,
  * so the same barrier can be used in programs of any state and error type. Java infers them from
@@ -75,14 +72,15 @@ public final class CyclicBarrier {
   /**
    * Waits until all participants have arrived at the barrier.
    *
-   * <p>If a participant is cancelled while waiting, the current generation
-   * is broken and the other waiting participants fail with
-   * {@link BrokenBarrierException}.
+   * <p>If a participant is cancelled while waiting, like when its {@code timeout} expires, the
+   * current generation is broken: the cancelled participant ends as cancelled, and the other
+   * waiting participants fail with {@link BrokenBarrierException}.
    *
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @return a program that waits for the other participants
-   * @throws BrokenBarrierException when a participant is cancelled
+   * @throws BrokenBarrierException when evaluated, if another participant of the same generation
+   *     is cancelled while this one waits
    */
   public <S, E> Program<S, E, Unit> await() {
     return uncancelable(poll -> pipe(
@@ -171,7 +169,7 @@ public final class CyclicBarrier {
 
   @Override
   public String toString() {
-    return "CyclicBarrier[parties=%d]".formatted(parties);
+    return "CyclicBarrier[parties=%d, waiting=%d]".formatted(parties, waiting());
   }
 
   private record Generation(int waiting, Deferred<Signal> signal) {}
