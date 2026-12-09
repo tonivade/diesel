@@ -1586,9 +1586,13 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    *   nobody waits for it either.</li>
    * </ul>
    *
-   * <p>A child that doesn't stop when it's cancelled, like one that runs forever in an uncancelable
-   * region, keeps the program that forked it from completing. Use {@link #forkDaemon()} or a
-   * {@link Supervisor} for a program that must outlive the one that forks it.
+   * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
+   * one running a blocking task waits until the task returns (use {@link #interruptibleTask} to
+   * stop it), and one that runs forever in an uncancelable region keeps it from completing.
+   *
+   * <p>A fiber that escapes the program that forked it, like one returned as its result, is
+   * cancelled when that program ends. Use {@link #forkDaemon()} or a {@link Supervisor} for a
+   * program that must outlive the one that forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
@@ -1620,9 +1624,13 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    *   nobody waits for it either.</li>
    * </ul>
    *
-   * <p>A child that doesn't stop when it's cancelled, like one that runs forever in an uncancelable
-   * region, keeps the program that forked it from completing. Use {@link #forkDaemon()} or a
-   * {@link Supervisor} for a program that must outlive the one that forks it.
+   * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
+   * one running a blocking task waits until the task returns (use {@link #interruptibleTask} to
+   * stop it), and one that runs forever in an uncancelable region keeps it from completing.
+   *
+   * <p>A fiber that escapes the program that forked it, like one returned as its result, is
+   * cancelled when that program ends. Use {@link #forkDaemon()} or a {@link Supervisor} for a
+   * program that must outlive the one that forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
