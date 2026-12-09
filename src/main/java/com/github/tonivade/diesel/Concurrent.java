@@ -68,6 +68,37 @@ public final class Concurrent {
   }
 
   /**
+   * Forks the program to be executed asynchronously in a virtual thread, not as a child of the
+   * program that forks it.
+   *
+   * @param program the original program
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a new program representing the forked computation
+   * @see Program#forkDaemon()
+   */
+  public static <S, E, T> Program<S, E, Fiber<E, T>> forkDaemon(Program<S, E, T> program) {
+    return program.forkDaemon();
+  }
+
+  /**
+   * Forks the program to be executed asynchronously using the provided executor, not as a child of
+   * the program that forks it.
+   *
+   * @param program the original program
+   * @param executor the executor used to execute the program asynchronously
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a new program representing the forked computation
+   * @see Program#forkDaemon(Executor)
+   */
+  public static <S, E, T> Program<S, E, Fiber<E, T>> forkDaemon(Program<S, E, T> program, Executor executor) {
+    return program.forkDaemon(executor);
+  }
+
+  /**
    * Creates a new program that represents an either of two programs executed in parallel using virtual threads.
    *
    * <p>First without error/exception wins. The other program is cancelled, and the resulting
