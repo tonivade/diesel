@@ -5,16 +5,20 @@
 package com.github.tonivade.diesel;
 
 import static com.github.tonivade.diesel.Combine.delayed;
+import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Concurrent.parAll;
 import static com.github.tonivade.diesel.Concurrent.parSequence;
 import static com.github.tonivade.diesel.Concurrent.parZip;
 import static com.github.tonivade.diesel.Program.success;
+import static com.github.tonivade.diesel.Program.supply;
+import static com.github.tonivade.diesel.Program.task;
 import static java.util.function.Function.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
@@ -86,14 +90,15 @@ class CountDownLatchTest {
   @Test
   void awaitWaitsUntilCountReachesZero() {
     var latch = CountDownLatch.of(1);
+    var countedDown = new AtomicBoolean();
 
+    // the waiter reads the flag when it's released: it's only set right before the count down
     var program = parZip(
-        latch.await().andThen(success("done")),
-        delayed(Delay.ofMillis(50), latch.countDown()),
-        (result, _) -> result);
+        pipe(latch.await(), _ -> supply(countedDown::get)),
+        delayed(Delay.ofMillis(50), pipe(task(() -> countedDown.set(true)), _ -> latch.countDown())),
+        (released, _) -> released);
 
-    assertThat(program.evalOrElseThrow()).isEqualTo("done");
-    assertThat(latch.getCount().evalOrElseThrow()).isZero();
+    assertThat(program.evalOrElseThrow()).isTrue();
   }
 
   @Test
@@ -104,9 +109,10 @@ class CountDownLatchTest {
         .mapToObj(_ -> latch.await())
         .toList();
 
+    // counts down only once the 100 waiters are waiting, so all of them have to be woken up
     var program = parZip(
         parSequence(waiters),
-        delayed(Delay.ofMillis(50), latch.countDown()),
+        pipe(task(() -> awaitWaiting(latch, 100)), _ -> latch.countDown()),
         (results, _) -> results);
 
     assertThat(program.evalOrElseThrow()).hasSize(100);
