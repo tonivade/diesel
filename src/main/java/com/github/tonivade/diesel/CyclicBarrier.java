@@ -21,9 +21,9 @@ import java.io.Serial;
  * <p>The barrier is cyclic: after all participants arrive, they are released
  * and a new generation starts automatically.
  *
- * <p>If a participant is cancelled while waiting, like when its {@code timeout} expires, its
- * generation is broken. All other participants waiting in that generation fail with
- * {@link BrokenBarrierException}. The next generation remains usable.
+ * <p>If a participant is cancelled while waiting, like when its {@code timeout} expires, the
+ * barrier is broken: the other participants waiting fail with {@link BrokenBarrierException}, and
+ * so does every participant that arrives later, until the barrier is {@linkplain #reset() reset}.
  *
  * <p>The types of the state and the error aren't parameters of the class but of each operation,
  * so the same barrier can be used in programs of any state and error type. Java infers them from
@@ -39,7 +39,7 @@ public final class CyclicBarrier {
 
   private CyclicBarrier(int parties) {
     this.parties = parties;
-    this.state = Ref.of(new Generation(0, Deferred.create()));
+    this.state = Ref.of(Generation.next());
   }
 
   /**
@@ -73,23 +73,56 @@ public final class CyclicBarrier {
    * Waits until all participants have arrived at the barrier.
    *
    * <p>If a participant is cancelled while waiting, like when its {@code timeout} expires, the
-   * current generation is broken: the cancelled participant ends as cancelled, and the other
-   * waiting participants fail with {@link BrokenBarrierException}.
+   * barrier is broken: the cancelled participant ends as cancelled, and the other waiting
+   * participants fail with {@link BrokenBarrierException}.
    *
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @return a program that waits for the other participants
-   * @throws BrokenBarrierException when evaluated, if another participant of the same generation
-   *     is cancelled while this one waits
+   * @throws BrokenBarrierException when evaluated, if the barrier is broken when this participant
+   *     arrives, or while it waits, by the cancellation of another participant or by
+   *     {@link #reset()}
    */
   public <S, E> Program<S, E, Unit> await() {
     return uncancelable(poll -> pipe(
         this.<S, E>arrive(),
-        arrival -> arrival.last()
-            ? arrival.generation().signal().<S, E>complete(Signal.PASSED).discard()
-            : poll.apply(
-                this.<S, E>awaitSignal(arrival.generation())
-                    .onCancel(breakGeneration(arrival.generation())))));
+        arrival -> switch (arrival) {
+          case Arrival(var generation, _) when generation.broken() -> raise(BrokenBarrierException::new);
+          case Arrival(var generation, var last) when last ->
+              generation.signal().<S, E>complete(Signal.PASSED).discard();
+          case Arrival(var generation, _) ->
+              poll.apply(this.<S, E>awaitSignal(generation).onCancel(breakGeneration(generation)));
+        }));
+  }
+
+  /**
+   * Breaks the current generation, if it isn't broken yet, and starts a new one: the participants
+   * waiting fail with {@link BrokenBarrierException}, and the barrier can be used again.
+   *
+   * <p>It's the way to use a broken barrier again. Resetting a barrier while participants are
+   * waiting is rarely what you want: it's better to wait until they have failed, then reset it.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @return a program that resets the barrier
+   */
+  public <S, E> Program<S, E, Unit> reset() {
+    // uncancelable, so the waiting participants are always woken up once the generation is replaced
+    return uncancelable(_ -> pipe(
+        state.modify(current -> tuple(current, Generation.next())),
+        previous -> previous.signal().<S, E>complete(Signal.BROKEN).discard()));
+  }
+
+  /**
+   * Returns whether the barrier is broken, because a participant was cancelled while waiting. It
+   * stays broken until it's {@linkplain #reset() reset}.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @return a program that returns whether the barrier is broken
+   */
+  public <S, E> Program<S, E, Boolean> isBroken() {
+    return state.<S, E>get().map(Generation::broken);
   }
 
   /**
@@ -114,19 +147,22 @@ public final class CyclicBarrier {
 
   private <S, E> Program<S, E, Arrival> arrive() {
     return state.modify(generation -> {
+      if (generation.broken()) {
+        // nobody can pass a broken barrier until it's reset
+        return tuple(new Arrival(generation, false), generation);
+      }
+
       int waiting = generation.waiting() + 1;
 
       if (waiting == parties) {
         // The last participant advances the barrier to a new generation.
         // The previous generation is signalled after this atomic transition.
-        return tuple(
-            new Arrival(generation, true),
-            new Generation(0, Deferred.create()));
+        return tuple(new Arrival(generation, true), Generation.next());
       }
 
       return tuple(
           new Arrival(generation, false),
-          new Generation(waiting, generation.signal()));
+          new Generation(waiting, generation.signal(), false));
     });
   }
 
@@ -141,7 +177,8 @@ public final class CyclicBarrier {
   }
 
   /**
-   * Breaks the generation only if it is still the current one.
+   * Breaks the generation only if it is still the current one, and it isn't broken yet. The
+   * barrier stays broken, with the same generation, until it's reset.
    *
    * <p>The state transition and notification are uncancelable. This prevents
    * a generation from being marked as broken without waking its participants.
@@ -149,10 +186,8 @@ public final class CyclicBarrier {
   private <S> Program<S, Void, Unit> breakGeneration(Generation generation) {
     return pipe(
         state.modify(current -> {
-          if (current.signal() == generation.signal()) {
-            return tuple(
-                true,
-                new Generation(0, Deferred.create()));
+          if (current.signal() == generation.signal() && !current.broken()) {
+            return tuple(true, new Generation(0, current.signal(), true));
           }
           return tuple(false, current);
         }),
@@ -169,10 +204,16 @@ public final class CyclicBarrier {
 
   @Override
   public String toString() {
-    return "CyclicBarrier[parties=%d, waiting=%d]".formatted(parties, waiting());
+    var current = state.get().evalOrElseThrow();
+    return "CyclicBarrier[parties=%d, waiting=%d, broken=%s]".formatted(parties, current.waiting(), current.broken());
   }
 
-  private record Generation(int waiting, Deferred<Signal> signal) {}
+  private record Generation(int waiting, Deferred<Signal> signal, boolean broken) {
+
+    static Generation next() {
+      return new Generation(0, Deferred.create(), false);
+    }
+  }
 
   private record Arrival(Generation generation, boolean last) {}
 

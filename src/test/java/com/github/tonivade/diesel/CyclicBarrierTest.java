@@ -4,11 +4,9 @@
  */
 package com.github.tonivade.diesel;
 
-import static com.github.tonivade.diesel.Combine.catchAll;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.parSequence;
-import static com.github.tonivade.diesel.Program.success;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -89,7 +87,7 @@ class CyclicBarrierTest {
   }
 
   @Test
-  void cancellingAWaitingParticipantBreaksItsGeneration() {
+  void cancellingAWaitingParticipantBreaksTheBarrier() {
     var barrier = CyclicBarrier.of(3);
 
     var first = fork(barrier.await()).evalOrElseThrow();
@@ -100,46 +98,82 @@ class CyclicBarrierTest {
     first.cancel().evalOrElseThrow();
 
     assertThat(first.poll().evalOrElseThrow()).isEqualTo(Optional.of(Outcome.canceled()));
-    assertThatThrownBy(() -> second.join().evalOrElseThrow())
+    assertThatThrownBy(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
         .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
 
+    assertThat(barrier.isBroken().evalOrElseThrow()).isTrue();
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
   }
 
   @Test
-  void aTimeoutWhileWaitingBreaksTheGeneration() {
+  void aTimeoutWhileWaitingBreaksTheBarrier() {
     var barrier = CyclicBarrier.of(3);
 
     var second = fork(barrier.await()).evalOrElseThrow();
     awaitWaiting(barrier, 1);
 
-    // the first one gives up waiting, and the generation is broken for the second one
+    // the first one gives up waiting, and the barrier is broken for the second one
     assertThatThrownBy(() -> barrier.await().timeout(Delay.ofMillis(50)).evalOrElseThrow())
         .isInstanceOf(TimeoutException.class);
-    assertThatThrownBy(() -> second.join().evalOrElseThrow())
+    assertThatThrownBy(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
         .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
 
+    assertThat(barrier.isBroken().evalOrElseThrow()).isTrue();
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
   }
 
   @Test
-  void barrierCanBeReusedAfterABrokenGeneration() {
+  void aBrokenBarrierFailsTheParticipantsThatArriveLater() {
+    var barrier = CyclicBarrier.of(2);
+
+    var first = fork(barrier.await()).evalOrElseThrow();
+    awaitWaiting(barrier, 1);
+    first.cancel().evalOrElseThrow();
+
+    // a participant that arrives late doesn't wait alone for a generation that will never trip
+    assertThatThrownBy(() -> barrier.await().timeout(Delay.ofSeconds(1)).evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    assertThatThrownBy(() -> barrier.await().timeout(Delay.ofSeconds(1)).evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+
+    assertThat(barrier.isBroken().evalOrElseThrow()).isTrue();
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void aBrokenBarrierCanBeUsedAgainAfterAReset() {
     var barrier = CyclicBarrier.of(3);
 
     var first = fork(barrier.await()).evalOrElseThrow();
-    var second = fork(barrier.await()).evalOrElseThrow();
-
-    awaitWaiting(barrier, 2);
-
+    awaitWaiting(barrier, 1);
     first.cancel().evalOrElseThrow();
 
-    assertThatThrownBy(() -> second.join().evalOrElseThrow())
-        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    barrier.reset().evalOrElseThrow();
 
-    // The broken generation must not affect the next one.
+    assertThat(barrier.isBroken().evalOrElseThrow()).isFalse();
     runGeneration(barrier);
-
+    runGeneration(barrier);
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void resetFailsTheParticipantsThatAreWaiting() {
+    var barrier = CyclicBarrier.of(3);
+    assertThat(barrier.isBroken().evalOrElseThrow()).isFalse();
+
+    var first = fork(barrier.await()).evalOrElseThrow();
+    var second = fork(barrier.await()).evalOrElseThrow();
+    awaitWaiting(barrier, 2);
+
+    barrier.reset().evalOrElseThrow();
+
+    assertThatThrownBy(() -> first.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    assertThatThrownBy(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    // the reset starts a new generation, that isn't broken
+    assertThat(barrier.isBroken().evalOrElseThrow()).isFalse();
+    runGeneration(barrier);
   }
 
   @RepeatedTest(500)
@@ -155,18 +189,16 @@ class CyclicBarrierTest {
     var last = fork(barrier.await()).evalOrElseThrow();
     first.cancel().evalOrElseThrow();
 
-    var lastPassed = catchAll(
-        pipe(last.join().timeout(Delay.ofMillis(500)), _ -> success(true)),
-        _ -> success(false)).evalOrElseThrow();
-
-    if (lastPassed) {
-      // the generation tripped: nobody in it sees it broken, even if the first one was cancelled
-      assertThat(second.join().evalOrElseThrow()).isEqualTo(Unit.unit());
-    } else {
-      // the generation was broken before the last one arrived, so it waits in the next one
-      assertThatThrownBy(() -> second.join().evalOrElseThrow())
+    if (barrier.isBroken().evalOrElseThrow()) {
+      // the first one was cancelled before the last one arrived: nobody passes
+      assertThatThrownBy(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
           .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
-      last.cancel().evalOrElseThrow();
+      assertThatThrownBy(() -> last.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
+          .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    } else {
+      // the generation tripped: the cancellation of the first one doesn't break it, nor the next one
+      assertThat(second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow()).isEqualTo(Unit.unit());
+      assertThat(last.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow()).isEqualTo(Unit.unit());
     }
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
   }
