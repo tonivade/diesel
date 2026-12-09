@@ -13,6 +13,7 @@ import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -59,6 +60,20 @@ class StructuredForkTest {
     program.evalOrElseThrow();
 
     assertThat(stopped).isTrue();
+  }
+
+  @Test
+  void aFiberThatEscapesItsParentIsCancelledWhenItsParentFinishes() {
+    var started = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    Program<Void, Void, Unit> child = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    // the parent returns the fiber of its child instead of joining it
+    Program<Void, Void, Fiber<Void, Unit>> parent = pipe(fork(child), escaped -> pipe(task(() -> await(started)), _ -> success(escaped)));
+
+    var escaped = pipe(fork(parent), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))).evalOrElseThrow();
+
+    assertThat(stopped).isTrue();
+    assertThat(escaped.poll().evalOrElseThrow()).isEqualTo(Optional.of(Outcome.canceled()));
   }
 
   @Test
