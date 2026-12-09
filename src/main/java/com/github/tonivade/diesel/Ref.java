@@ -178,6 +178,13 @@ public final class Ref<A> {
     return new Ref<>(value);
   }
 
+  // the current value, read right away instead of with a program: unlike get(), it can't fail when
+  // the calling program has been cancelled, so it's safe to use in toString
+  A current() {
+    // never null: the ref rejects null values
+    return requireNonNull(value.get());
+  }
+
   /**
    * Returns a string representation containing the current value.
    *

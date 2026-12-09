@@ -4,16 +4,20 @@
  */
 package com.github.tonivade.diesel;
 
+import static com.github.tonivade.diesel.Combine.ensuring;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.parSequence;
+import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
 
 import org.junit.jupiter.api.RepeatedTest;
@@ -88,18 +92,23 @@ class CyclicBarrierTest {
 
   @Test
   void cancellingAWaitingParticipantBreaksTheBarrier() {
-    var barrier = CyclicBarrier.of(3);
+    var barrier = CyclicBarrier.of(4);
 
     var first = fork(barrier.await()).evalOrElseThrow();
     var second = fork(barrier.await()).evalOrElseThrow();
+    var third = fork(barrier.await()).evalOrElseThrow();
 
-    awaitWaiting(barrier, 2);
+    awaitWaiting(barrier, 3);
 
     first.cancel().evalOrElseThrow();
 
     assertThat(first.poll().evalOrElseThrow()).isEqualTo(Optional.of(Outcome.canceled()));
-    assertThatThrownBy(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
-        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    // all the other participants are woken up, each one with its own exception
+    var secondError = catchThrowable(() -> second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow());
+    var thirdError = catchThrowable(() -> third.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow());
+    assertThat(secondError).isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    assertThat(thirdError).isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    assertThat(secondError).isNotSameAs(thirdError);
 
     assertThat(barrier.isBroken().evalOrElseThrow()).isTrue();
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
@@ -176,6 +185,49 @@ class CyclicBarrierTest {
     runGeneration(barrier);
   }
 
+  @Test
+  void aNewGenerationCanTripRightAfterAReset() {
+    var barrier = CyclicBarrier.of(3);
+
+    var first = fork(barrier.await()).evalOrElseThrow();
+    awaitWaiting(barrier, 1);
+
+    barrier.reset().evalOrElseThrow();
+
+    // the new generation trips, whether or not the first one has already seen the reset
+    runGeneration(barrier);
+
+    assertThatThrownBy(() -> first.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
+        .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+    assertThat(barrier.isBroken().evalOrElseThrow()).isFalse();
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+  }
+
+  @Test
+  void resetOnAnUnusedBarrierKeepsItUsable() {
+    var barrier = CyclicBarrier.of(3);
+
+    barrier.reset().evalOrElseThrow();
+
+    assertThat(barrier.isBroken().evalOrElseThrow()).isFalse();
+    assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
+    runGeneration(barrier);
+  }
+
+  @Test
+  void toStringWorksInTheFinalizerOfACancelledProgram() {
+    var barrier = CyclicBarrier.of(2);
+    var description = new AtomicReference<String>();
+    // a finalizer is a usual place to log, and it runs when the program has already been cancelled
+    var program = ensuring(barrier.await(), task(() -> description.set(barrier.toString())));
+
+    var fiber = fork(program).evalOrElseThrow();
+    awaitWaiting(barrier, 1);
+    fiber.cancel().evalOrElseThrow();
+
+    assertThat(description).hasValue("CyclicBarrier[parties=2, waiting=0, broken=true]");
+  }
+
   @RepeatedTest(500)
   void aParticipantCancelledWhileItsGenerationTripsDoesNotBreakIt() {
     var barrier = CyclicBarrier.of(3);
@@ -195,11 +247,14 @@ class CyclicBarrierTest {
           .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
       assertThatThrownBy(() -> last.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow())
           .isInstanceOf(CyclicBarrier.BrokenBarrierException.class);
+      barrier.reset().evalOrElseThrow();
     } else {
-      // the generation tripped: the cancellation of the first one doesn't break it, nor the next one
+      // the generation tripped: the late cancellation of the first one doesn't break it
       assertThat(second.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow()).isEqualTo(Unit.unit());
       assertThat(last.join().timeout(Delay.ofSeconds(2)).evalOrElseThrow()).isEqualTo(Unit.unit());
     }
+    // nor the next one
+    runGeneration(barrier);
     assertThat(barrier.getWaiting().evalOrElseThrow()).isZero();
   }
 

@@ -129,6 +129,7 @@ public final class CountDownLatch {
    */
   @Override
   public String toString() {
-    return "CountDownLatch[count=%s]".formatted(getCount().evalOrElseThrow());
+    // read right away: evaluating a program here would fail if the caller has been cancelled
+    return "CountDownLatch[count=%s]".formatted(count.current());
   }
 }

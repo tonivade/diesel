@@ -97,10 +97,11 @@ public final class CyclicBarrier {
 
   /**
    * Breaks the current generation, if it isn't broken yet, and starts a new one: the participants
-   * waiting fail with {@link BrokenBarrierException}, and the barrier can be used again.
+   * waiting in the previous generation fail with {@link BrokenBarrierException}, and new
+   * participants can use the barrier.
    *
    * <p>It's the way to use a broken barrier again. Resetting a barrier while participants are
-   * waiting is rarely what you want: it's better to wait until they have failed, then reset it.
+   * waiting releases them with that exception: they aren't moved to the new generation.
    *
    * @param <S> the type of the state
    * @param <E> the type of the error
@@ -199,12 +200,13 @@ public final class CyclicBarrier {
 
   // Visible for testing.
   int waiting() {
-    return state.get().evalOrElseThrow().waiting();
+    return state.current().waiting();
   }
 
   @Override
   public String toString() {
-    var current = state.get().evalOrElseThrow();
+    // read right away: evaluating a program here would fail if the caller has been cancelled
+    var current = state.current();
     return "CyclicBarrier[parties=%d, waiting=%d, broken=%s]".formatted(parties, current.waiting(), current.broken());
   }
 

@@ -7,6 +7,7 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Combine.delayed;
 import static com.github.tonivade.diesel.Combine.ensuring;
 import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.parAll;
 import static com.github.tonivade.diesel.Concurrent.parZip;
 import static com.github.tonivade.diesel.Concurrent.race;
@@ -27,6 +28,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
@@ -601,6 +603,20 @@ class SemaphoreTest {
             task(() -> max.accumulateAndGet(running.incrementAndGet(), Math::max)),
             _ -> poll.apply(sleep(Delay.ofNanos(100_000)))),
         task(running::decrementAndGet)));
+  }
+
+  @Test
+  void toStringWorksInTheFinalizerOfACancelledProgram() {
+    var semaphore = Semaphore.of(0);
+    var description = new AtomicReference<String>();
+    // a finalizer is a usual place to log, and it runs when the program has already been cancelled
+    var program = ensuring(semaphore.acquire(), task(() -> description.set(semaphore.toString())));
+
+    var fiber = fork(program).evalOrElseThrow();
+    awaitWaiting(semaphore, 1);
+    fiber.cancel().evalOrElseThrow();
+
+    assertThat(description).hasValue("Semaphore[permits=0]");
   }
 
   private static void awaitWaiting(Semaphore semaphore, int expected) {
