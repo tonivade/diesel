@@ -15,7 +15,6 @@ import static com.github.tonivade.diesel.Program.task;
 
 import com.github.tonivade.diesel.CountDownLatch;
 import com.github.tonivade.diesel.Delay;
-import com.github.tonivade.diesel.Fiber;
 import com.github.tonivade.diesel.Program;
 import com.github.tonivade.diesel.Unit;
 
@@ -39,22 +38,20 @@ public class CountDownLatchExample {
     IO.println("All workers completed");
   }
 
-  static Program<Void, Throwable, ?> program() {
+  static Program<Void, Void, ?> program() {
     return pipe(
-        CountDownLatch.<Void, Throwable>make(WORKERS.size()),
+        CountDownLatch.<Void, Void>make(WORKERS.size()),
         latch -> pipe(
+            // the workers aren't joined: the latch is what tells when all of them have finished
             traverse(id -> fork(worker(latch, id)), WORKERS),
-            workers -> pipe(
-                task(() -> IO.println("Waiting for workers...")),
-                _ -> latch.await(),
-                _ -> traverse(Fiber::join, workers),
-                _ -> task(() -> IO.println("All workers have finished"))
-            )
+            _ -> task(() -> IO.println("Waiting for workers...")),
+            _ -> latch.await(),
+            _ -> task(() -> IO.println("All workers have finished"))
         )
     );
   }
 
-  private static Program<Void, Throwable, Unit> worker(CountDownLatch latch, int id) {
+  private static Program<Void, Void, Unit> worker(CountDownLatch latch, int id) {
     return pipe(
         task(() -> IO.println("Worker " + id + " started")),
         _ -> sleep(Delay.ofMillis(300L * id)),

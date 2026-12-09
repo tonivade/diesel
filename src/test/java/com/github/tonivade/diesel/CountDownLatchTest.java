@@ -4,15 +4,16 @@
  */
 package com.github.tonivade.diesel;
 
+import static com.github.tonivade.diesel.Combine.catchAll;
 import static com.github.tonivade.diesel.Combine.delayed;
 import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.parAll;
 import static com.github.tonivade.diesel.Concurrent.parSequence;
 import static com.github.tonivade.diesel.Concurrent.parZip;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.supply;
 import static com.github.tonivade.diesel.Program.task;
-import static java.util.function.Function.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -83,7 +84,7 @@ class CountDownLatchTest {
   void awaitReturnsImmediatelyWhenCountIsZero() {
     var latch = CountDownLatch.of(0);
 
-    assertThat(latch.await().andThen(success("done")).evalOrElseThrow())
+    assertThat(pipe(latch.await(), _ -> success("done")).evalOrElseThrow())
         .isEqualTo("done");
   }
 
@@ -136,17 +137,14 @@ class CountDownLatchTest {
   void aCancelledWaiterDoesNotAffectTheLatch() {
     var latch = CountDownLatch.of(1);
 
-    var cancelled = latch.await()
-        .timeout(Delay.ofMillis(50))
-        .catchAll(_ -> Program.unit());
+    var cancelled = catchAll(latch.await().timeout(Delay.ofMillis(50)), _ -> Program.unit());
 
-    var program = parZip(
-        cancelled,
-        delayed(
-            Delay.ofMillis(100),
-            latch.countDown().andThen(latch.await())),
-        (_, _) -> latch.getCount())
-        .flatMap(identity());
+    var program = pipe(
+        parZip(
+            cancelled,
+            delayed(Delay.ofMillis(100), pipe(latch.countDown(), _ -> latch.await())),
+            (_, _) -> Unit.unit()),
+        _ -> latch.getCount());
 
     assertThat(program.evalOrElseThrow()).isZero();
     assertThat(latch.waiting()).isZero();
@@ -156,9 +154,10 @@ class CountDownLatchTest {
   void awaitCanBeCalledAfterTheLatchHasReachedZero() {
     var latch = CountDownLatch.of(1);
 
-    var program = latch.countDown()
-        .andThen(latch.await())
-        .andThen(latch.await());
+    var program = pipe(
+        latch.countDown(),
+        _ -> latch.await(),
+        _ -> latch.await());
 
     assertThat(program.evalOrElseThrow()).isEqualTo(Unit.unit());
   }
@@ -167,7 +166,7 @@ class CountDownLatchTest {
   void awaitDoesNotCompleteWhileTheCountIsPositive() {
     var latch = CountDownLatch.of(2);
 
-    var program = latch.countDown().andThen(latch.await().timeout(Delay.ofMillis(50)));
+    var program = pipe(latch.countDown(), _ -> latch.await().timeout(Delay.ofMillis(50)));
 
     assertThatThrownBy(program::evalOrElseThrow).isInstanceOf(TimeoutException.class);
   }
@@ -175,9 +174,9 @@ class CountDownLatchTest {
   @RepeatedTest(100)
   void aCancelledCountDownStillWakesUpTheWaiters() {
     var latch = CountDownLatch.of(1);
-    var waiter = latch.await().fork().evalOrElseThrow();
+    var waiter = fork(latch.await()).evalOrElseThrow();
     awaitWaiting(latch, 1);
-    var counter = latch.countDown().fork().evalOrElseThrow();
+    var counter = fork(latch.countDown()).evalOrElseThrow();
     counter.cancel().evalOrElseThrow();
 
     if (latch.getCount().evalOrElseThrow() == 0) {

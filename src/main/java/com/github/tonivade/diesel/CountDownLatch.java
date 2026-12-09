@@ -107,6 +107,8 @@ public final class CountDownLatch {
   /**
    * Returns the current count.
    *
+   * <p>The returned value is a snapshot and may become outdated immediately after it is read.
+   *
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @return a program that returns the current count
