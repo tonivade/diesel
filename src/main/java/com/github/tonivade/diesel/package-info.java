@@ -118,9 +118,8 @@
  *
  * <p>{@code Resource.makeCase} and {@code Resource.makeCaseFull} allow release actions to inspect
  * the final {@link Outcome}. Resources can also adapt {@link AutoCloseable} values and manage
- * background programs. For lower-level lifecycle management, {@link Program#bracket(Program,
- * java.util.function.Function, java.util.function.Function)} and its case-aware variants provide
- * bracket-style acquisition, use, and release.
+ * background programs. For lower-level lifecycle management, programs provide bracket-style
+ * acquisition, use, and release together with finalization operations.
  *
  * <p>Programs also provide finalization operations such as {@code ensuring}, {@code onCancel},
  * and {@code onExit}, as well as uncancelable and interruptible regions. Finalizers are protected
