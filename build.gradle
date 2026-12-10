@@ -43,7 +43,7 @@ dependencies {
   errorprone(libs.errorprone)
   errorprone(libs.nullaway)
 
-  compileOnly(libs.jspecify)
+  api(libs.jspecify)
   implementation(libs.javapoet)
   api(libs.purefunAnnotation)
   implementation(libs.pcollections)
