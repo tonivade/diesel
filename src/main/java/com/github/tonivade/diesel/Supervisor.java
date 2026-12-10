@@ -105,13 +105,11 @@ public final class Supervisor {
    * program supervised at the same time as the release is either rejected the same way, or
    * admitted, and then the release waits for it or cancels it like the others.
    *
-   * <p>The programs forked by the supervised program follow the rules of {@link Program#fork()}:
-   * if the supervised program is cancelled, by its fiber or by the release of the supervisor, they
-   * are cancelled too and the release waits for them; but if it finishes on its own, the ones still
-   * running are left running, and the supervisor doesn't cancel them or wait for them. To keep
-   * them under control, fork them with a supervisor of its own, so they don't outlive the
-   * supervised program; with this supervisor, so they live as long as it; or join them before the
-   * supervised program finishes.
+   * <p>The programs forked by the supervised program are its children, see {@link Program#fork()}:
+   * they are cancelled when it ends, or when it's cancelled, by its fiber or by the release of the
+   * supervisor, and it only finishes once they have stopped. So they don't outlive the supervisor,
+   * unless they are forked with {@link Program#forkDaemon()}. To let one outlive the supervised
+   * program, but not the supervisor, supervise it with this supervisor too.
    *
    * @param program the program to run in the background
    * @param <S> the type of the state

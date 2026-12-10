@@ -332,11 +332,12 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    *
    * @param current the current program
    * @param executor the executor used to execute the program in parallel
+   * @param daemon whether the program isn't a child of the program that forks it
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @param <T> the type of the result
    */
-  record Forked<S, E, T>(Program<S, E, T> current, Executor executor) implements Program<S, E, Fiber<E, T>> {
+  record Forked<S, E, T>(Program<S, E, T> current, Executor executor, boolean daemon) implements Program<S, E, Fiber<E, T>> {
 
     /**
      * Creates the program, rejecting null components.
@@ -1573,15 +1574,28 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * <p>The returned {@link Fiber} can be joined, cancelled or polled. Cancelling it cancels the
    * program: it stops at its next step and runs its finalizers.
    *
-   * <p>The lifetime of the forked program depends on how the program that forked it ends:
+   * <p>The forked program is a child of the program that forks it, and it doesn't outlive it:
    * <ul>
-   *   <li>If that program is cancelled, the forked program is cancelled too, and the cancelled
-   *   program only completes once the forked program has stopped.</li>
-   *   <li>If that program completes on its own, the forked program keeps running and nobody waits
-   *   for it. To stop it, cancel the returned fiber, or join it before completing.</li>
+   *   <li>When that program ends, however it ends, the forked program is cancelled if it's still
+   *   running, and that program only completes once the forked program has stopped and run its
+   *   finalizers. To keep its result, join it before.</li>
+   *   <li>A program forked by an evaluation that isn't running inside another forked program, like
+   *   {@code eval} called from the main method, has no parent: it keeps running when the
+   *   evaluation ends, until it finishes or its fiber is cancelled.</li>
    *   <li>If it's forked in an uncancelable region, like a finalizer, it can't be cancelled, and
    *   nobody waits for it either.</li>
    * </ul>
+   *
+   * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
+   * with one running a blocking task, it waits until the task returns (use
+   * {@link #interruptibleTask} to stop it), and one that runs forever inside {@code uncancelable}
+   * keeps it from completing.
+   *
+   * <p>A fiber that escapes the program that forked it, like one returned as its result, is
+   * cancelled when that program ends, unless it has no parent. Even if it has already finished,
+   * it ends as cancelled if it's still running its finalizers then, and its result is lost. Use
+   * {@link #forkDaemon()} or a {@link Supervisor} for a program that must outlive the one that
+   * forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
@@ -1601,15 +1615,28 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * <p>If the executor refuses to run the program, like a {@code RejectedExecutionException} of a
    * full or shut down executor, the fork doesn't fail: the returned fiber fails with that error.
    *
-   * <p>The lifetime of the forked program depends on how the program that forked it ends:
+   * <p>The forked program is a child of the program that forks it, and it doesn't outlive it:
    * <ul>
-   *   <li>If that program is cancelled, the forked program is cancelled too, and the cancelled
-   *   program only completes once the forked program has stopped.</li>
-   *   <li>If that program completes on its own, the forked program keeps running and nobody waits
-   *   for it. To stop it, cancel the returned fiber, or join it before completing.</li>
+   *   <li>When that program ends, however it ends, the forked program is cancelled if it's still
+   *   running, and that program only completes once the forked program has stopped and run its
+   *   finalizers. To keep its result, join it before.</li>
+   *   <li>A program forked by an evaluation that isn't running inside another forked program, like
+   *   {@code eval} called from the main method, has no parent: it keeps running when the
+   *   evaluation ends, until it finishes or its fiber is cancelled.</li>
    *   <li>If it's forked in an uncancelable region, like a finalizer, it can't be cancelled, and
    *   nobody waits for it either.</li>
    * </ul>
+   *
+   * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
+   * with one running a blocking task, it waits until the task returns (use
+   * {@link #interruptibleTask} to stop it), and one that runs forever inside {@code uncancelable}
+   * keeps it from completing.
+   *
+   * <p>A fiber that escapes the program that forked it, like one returned as its result, is
+   * cancelled when that program ends, unless it has no parent. Even if it has already finished,
+   * it ends as cancelled if it's still running its finalizers then, and its result is lost. Use
+   * {@link #forkDaemon()} or a {@link Supervisor} for a program that must outlive the one that
+   * forks it.
    *
    * <p>The concurrent combinators, like {@code parZip} or {@code race}, always join or cancel the
    * programs they fork, so this only matters for programs forked directly.
@@ -1618,7 +1645,31 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * @return a new program representing the forked computation
    */
   default Program<S, E, Fiber<E, T>> fork(Executor executor) {
-    return new Forked<>(this, executor);
+    return new Forked<>(this, executor, false);
+  }
+
+  /**
+   * Forks the program like {@link #fork()}, but not as a child of the program that forks it: it
+   * isn't cancelled when that program ends or is cancelled, and nobody waits for it. It runs until
+   * it finishes or the returned fiber is cancelled.
+   *
+   * <p>Nothing else stops it, so prefer a {@link Supervisor} when its lifetime must be bounded by a
+   * scope.
+   *
+   * @return a new program representing the forked computation
+   */
+  default Program<S, E, Fiber<E, T>> forkDaemon() {
+    return forkDaemon(Concurrent.DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Like {@link #forkDaemon()}, but the program runs in the given executor.
+   *
+   * @param executor the executor used to execute the program asynchronously
+   * @return a new program representing the forked computation
+   */
+  default Program<S, E, Fiber<E, T>> forkDaemon(Executor executor) {
+    return new Forked<>(this, executor, true);
   }
 
   /**

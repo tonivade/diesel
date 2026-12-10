@@ -175,9 +175,10 @@ final class Interpreter {
           }
           case Forked forked -> {
             // a fork started in an uncancelable region, like a finalizer, can't be cancelled either.
-            // It isn't tracked by the parent either, so a cancelled parent doesn't wait for it: the
-            // programs that wait for their forks, like timeout or par*, are not affected
-            var parent = regions.isEmpty() ? token : CancelToken.NONE;
+            // It isn't tracked by the parent either, so the parent doesn't wait for it: the
+            // programs that wait for their forks, like timeout or par*, are not affected. A daemon
+            // fork has no parent either, by definition
+            var parent = forked.daemon() || !regions.isEmpty() ? CancelToken.NONE : token;
             current = Program.success(new Fiber<>(startFork(state, parent, forked.current(), forked.executor())));
           }
           case Memoized memoized -> {
@@ -391,8 +392,8 @@ final class Interpreter {
    * when it is cancelled, and it only completes once the program has stopped, see
    * {@link #runForked}.
    *
-   * <p>The future is tracked by the parent from the start, so a cancelled parent can wait for it
-   * to stop. If the executor refuses to run the program, the future fails with that error,
+   * <p>The future is tracked by the parent from the start, so the parent can wait for it to stop
+   * when it ends. If the executor refuses to run the program, the future fails with that error,
    * otherwise the parent would wait for it forever. The error is not thrown, so the combinators,
    * like {@code parZip}, see a failed program and cancel the ones they already started. A fatal
    * error is thrown too, see {@link Fatal}.
@@ -423,8 +424,8 @@ final class Interpreter {
    * evaluated in a nested {@code eval}, like the forks of {@code par*}, are its children too.
    *
    * <p>The future is completed last, so whoever waits for it continues only when everything
-   * related to the program is done: if it was cancelled, the forks it started, cancelled through
-   * the token, have stopped too; and its token doesn't listen to the parent anymore.
+   * related to the program is done: the forks it started and left running, cancelled through the
+   * token, have stopped too; and its token doesn't listen to the parent anymore.
    */
   private static <S, E, T> void runForked(
       @Nullable S state, CancelToken token, Program<S, E, T> program, CancelableFuture<Result<E, T>> future) {
@@ -441,11 +442,11 @@ final class Interpreter {
     }
     // read when the program stops: a cancellation that arrives later doesn't change how it ended
     var cancelled = token.isCancelled();
-    if (cancelled) {
-      // only when cancelled: a program that finishes normally can leave forks running, and they
-      // are not awaited even if a cancellation arrives right after the program has finished
-      token.awaitForks();
-    }
+    // however it ended, the forks still running are cancelled and awaited, so they don't outlive
+    // it. A fork that hasn't started yet completes as soon as it's cancelled, so a parent never
+    // waits for a child queued behind it, like on a single thread executor
+    token.cancel();
+    token.awaitForks();
     // otherwise the parent keeps a callback for each program it has ever forked
     token.detachFromParent();
     if (error != null) {

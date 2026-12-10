@@ -228,6 +228,10 @@ public final class Fiber<E, T> {
     });
 
     var _ = work.whenComplete((value, error) -> {
+      // the program is done, so the timer isn't needed anymore: cancelled before completing the
+      // result, so whoever waits for it doesn't find the timer still scheduled
+      timer.cancel(false);
+
       if (error == null) {
         // even if the timer expired: a value that was already produced must not be lost
         result.complete(value);
@@ -236,9 +240,6 @@ public final class Fiber<E, T> {
       } else {
         result.completeExceptionally(error);
       }
-
-      // the program is done, so the timer isn't needed anymore
-      timer.cancel(false);
     });
 
     return afterAll(List.of(work), result);
