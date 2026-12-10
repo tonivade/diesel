@@ -6,10 +6,41 @@ package com.github.tonivade.diesel;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 import org.junit.jupiter.api.Test;
 
 class ResultTest {
+
+  @Test
+  void attemptShouldCatchException() {
+    var exception = new UnsupportedOperationException();
+
+    var result = Result.attempt(() -> {
+      throw exception;
+    });
+
+    assertThat(result).isEqualTo(Result.failure(exception));
+  }
+
+  @Test
+  void attemptShouldThrowFatalException() {
+    var exception = new StackOverflowError();
+
+    assertThatThrownBy(() -> Result.attempt(() -> {
+      throw exception;
+    })).isSameAs(exception);
+  }
+
+  @Test
+  void attemptShouldKeepInterruptedState() {
+    var exception = new InterruptedException();
+
+    var result = Result.attempt(() -> {
+      throw exception;
+    });
+
+    assertThat(result).isEqualTo(Result.failure(exception));
+    assertThat(Thread.currentThread().isInterrupted()).isTrue();
+  }
 
   @Test
   void resultUnitContainsUnitValue() {

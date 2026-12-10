@@ -89,6 +89,9 @@ public sealed interface Result<F, S> {
   static <S> Result<Throwable, S> attempt(CheckedSupplier<? extends S> supplier) {
     try {
       return success(supplier.get());
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return failure(e);
     } catch (Throwable e) {
       Fatal.rethrowIfFatal(e);
       return failure(e);
