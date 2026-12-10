@@ -2,7 +2,176 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-@NullMarked
-package com.github.tonivade.diesel;
 
-import org.jspecify.annotations.NullMarked;
+/**
+ * Diesel is a Java library for describing effectful programs, composing them sequentially or
+ * concurrently, and generating type-safe domain-specific language (DSL) APIs with an annotation
+ * processor.
+ *
+ * <p>The central abstraction is {@link Program}, a lazy description of a computation that requires
+ * a context, may fail with a typed error, and can produce a value. A program does not execute its
+ * effects when it is created or composed. Evaluation starts only when an evaluation method such as
+ * {@link Program#eval(Object)} or {@link Program#evalOrElseThrow()} is called.
+ *
+ * <p>Diesel targets Java 25 and uses virtual threads by default for its concurrent combinators.
+ * The API is designed around explicit effects, typed failures, cooperative cancellation, and
+ * reliable resource cleanup.
+ *
+ * <h2>Generating a domain-specific language</h2>
+ *
+ * <p>Annotate an interface describing the capabilities required by an application with
+ * {@link Diesel}. The annotation processor generates a companion interface whose static methods
+ * expose those operations as {@link Program} values.
+ *
+ * <pre>{@code
+ * @Diesel
+ * public interface Console {
+ *   String readLine();
+ *   void writeLine(String line);
+ * }
+ * }</pre>
+ *
+ * <p>By default, the generated interface is named after the annotated type with a {@code Dsl}
+ * suffix. The {@link Diesel#value()} attribute customizes that name, and
+ * {@link Diesel#errorType()} selects the default typed error used by generated programs.
+ * Generic methods, varargs, methods declaring thrown exceptions, and methods returning ordinary
+ * values, {@code void}, {@link Result}, or {@link java.util.concurrent.CompletableFuture} are
+ * supported.
+ *
+ * <p>Methods returning {@code void} are represented with {@link Unit} as their result type.
+ * Future-backed operations are integrated into program evaluation and their returned future is
+ * cancelled when the corresponding operation is cancelled.
+ *
+ * <h2>Programs and composition</h2>
+ *
+ * <p>{@link Program}{@code <S, E, T>} represents a computation that:
+ * <ul>
+ *   <li>uses a context of type {@code S};</li>
+ *   <li>can fail with a typed error of type {@code E};</li>
+ *   <li>produces a successful value of type {@code T}.</li>
+ * </ul>
+ *
+ * <p>Programs can be created with the constructors and factories on {@link Program}, then
+ * composed using the operations in {@link Combine}. The main composition operations are
+ * {@code map}, {@code flatMap}, {@code andThen}, and {@code pipe}. {@code zip} combines the
+ * successful results of several programs, while {@code traverse} and {@code chain} help compose
+ * collections and sequences of computations.
+ *
+ * <p>Program construction is lazy. In particular, {@code suspend} defers the construction of
+ * another program until evaluation, which is useful for recursive computations. Diesel evaluates
+ * compositions with an explicit continuation stack, keeping deeply nested and suspended programs
+ * stack-safe.
+ *
+ * <h2>Errors and outcomes</h2>
+ *
+ * <p>Typed failures and thrown exceptions are distinct. Operations such as {@code mapError} and
+ * {@code flatMapError} transform typed failures, while {@code catchAll} recovers from exceptions.
+ * {@code fold} and {@code foldMap} provide ways to handle both success and failure.
+ *
+ * <p>{@link Outcome} describes how a program terminates: successfully, with a typed failure,
+ * with an exception, or through cancellation. This information is available to exit handlers and
+ * case-aware resource finalizers.
+ *
+ * <h2>Concurrency and fibers</h2>
+ *
+ * <p>{@link Concurrent} provides combinators for parallel execution and racing, including
+ * {@code parZip}, {@code parAll}, {@code parSequence}, {@code parAny}, {@code either}, and
+ * {@code race}. Unless an executor is supplied explicitly, concurrent combinators use a shared
+ * executor backed by virtual threads.
+ *
+ * <p>{@code fork} starts a program asynchronously and returns a {@link Fiber}. A fiber can be
+ * joined, cancelled, or polled for its current outcome. Child fibers are linked to the lifetime
+ * of their parent: cancelling the parent cancels its children, and cancellation waits for child
+ * cleanup to finish.
+ *
+ * <p>Parallel combinators use structured cancellation. When a child fails, its siblings are
+ * cancelled and their finalizers are allowed to finish before the combined computation
+ * completes. Cancellation is cooperative; ordinary blocking or CPU-bound Java code is not
+ * automatically interrupted.
+ *
+ * <h2>Supervised background work</h2>
+ *
+ * <p>{@link Supervisor} provides an explicit scope for background programs that may outlive the
+ * computation that starts them. A supervisor is acquired as a {@link Resource}, and its release
+ * stops new work and either cancels running programs or waits for them to finish, according to
+ * its shutdown policy.
+ *
+ * <p>Supervised programs return fibers so callers can observe, join, or cancel their execution.
+ * Their failures do not implicitly fail the supervisor or other supervised programs.
+ *
+ * <h2>Shared state and synchronization</h2>
+ *
+ * <p>{@link Ref} provides an atomic, thread-safe reference for coordinating access to immutable
+ * values. Reads and updates are represented as programs and can be composed with other effects.
+ *
+ * <p>{@link Queue} provides a FIFO communication channel between concurrent programs. Queues can
+ * be bounded or unbounded, support blocking and non-blocking operations, and can be closed.
+ * {@link Semaphore} provides cancelable permit-based coordination and can be used to limit
+ * concurrent access to a resource or operation.
+ *
+ * <h2>Resource management</h2>
+ *
+ * <p>{@link Resource} describes a lazy acquisition and release lifecycle. Resources can be
+ * composed and used without manually pairing acquisition and cleanup. Each use acquires the
+ * resource, and release runs after success, typed failure, exceptions, or cancellation.
+ * Composed resources are released in reverse order of acquisition.
+ *
+ * <p>{@code Resource.makeCase} and {@code Resource.makeCaseFull} allow release actions to inspect
+ * the final {@link Outcome}. Resources can also adapt {@link AutoCloseable} values and manage
+ * background programs. For lower-level lifecycle management, {@link Program#bracket(Program,
+ * java.util.function.Function, java.util.function.Function)} and its case-aware variants provide
+ * bracket-style acquisition, use, and release.
+ *
+ * <p>Programs also provide finalization operations such as {@code ensuring}, {@code onCancel},
+ * and {@code onExit}, as well as uncancelable and interruptible regions. Finalizers are protected
+ * from cancellation so cleanup can complete.
+ *
+ * <h2>Schedules and time</h2>
+ *
+ * <p>{@link Schedule} describes reusable policies for retrying or repeating computations.
+ * Built-in policies include stopping, infinite recurrence, a fixed delay, and exponential
+ * backoff. Policies can be combined, constrained by input predicates, jittered, and capped.
+ * Programs and resources can use schedules to control retries and repetition.
+ *
+ * <p>{@link Delay} is an immutable non-negative time interval used by timing and scheduling
+ * operations. {@link Clock} exposes wall-clock and monotonic time through the program context,
+ * allowing time-dependent code to be tested with a supplied clock.
+ *
+ * <h2>Lazy sources</h2>
+ *
+ * <p>{@link Source} represents a lazy sequence of programs, similar to a stream. Sources can be
+ * finite or infinite, and support transformations such as mapping, filtering, flat-mapping,
+ * taking, dropping, zipping, and concatenation. Elements are evaluated only when a traversal is
+ * run, and each traversal evaluates the source again.
+ *
+ * <p>Source consumers such as {@code toList}, {@code foldLeft}, {@code foldRight}, and
+ * {@code headOption} produce programs. This allows source traversals to participate in ordinary
+ * program composition, error handling, cancellation, timeouts, retries, and concurrency.
+ *
+ * <h2>Validation</h2>
+ *
+ * <p>{@link Validation} and {@link Validator} provide value validation with error accumulation.
+ * Unlike fail-fast program composition, validation can collect errors from multiple independent
+ * checks and report them together.
+ *
+ * <h2>Evaluation</h2>
+ *
+ * <p>Evaluate a program with {@link Program#eval(Object)} to obtain a {@link Result}, or use
+ * {@link Program#evalOrElseThrow()} at a boundary where exception-based handling is appropriate.
+ * The no-context evaluation methods are intended for programs that do not require a context.
+ *
+ * <p>Diesel is under active development. New functionality may be added and APIs may evolve
+ * between releases. The project README contains installation instructions and runnable examples;
+ * the {@code examples} directory provides additional examples of the library's features.
+ *
+ * @see Program
+ * @see Combine
+ * @see Concurrent
+ * @see Resource
+ * @see Source
+ * @see Supervisor
+ * @see Schedule
+ * @see Diesel
+ */
+@org.jspecify.annotations.NullMarked
+package com.github.tonivade.diesel;
