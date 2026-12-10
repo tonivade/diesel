@@ -378,7 +378,8 @@ public final class Semaphore {
 
   @Override
   public String toString() {
-    return "Semaphore[permits=%s]".formatted(state.get().evalOrElseThrow().permits());
+    // read right away: evaluating a program here would fail if the caller has been cancelled
+    return "Semaphore[permits=%s]".formatted(state.current().permits());
   }
 
   private record Waiter(long n, Deferred<Unit> done) {}

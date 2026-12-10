@@ -6,6 +6,7 @@ package com.github.tonivade.diesel;
 
 import static com.github.tonivade.diesel.Combine.catchAll;
 import static com.github.tonivade.diesel.Combine.delayed;
+import static com.github.tonivade.diesel.Combine.ensuring;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Concurrent.parAll;
@@ -20,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
@@ -185,6 +187,20 @@ class CountDownLatchTest {
     } else {
       waiter.cancel().evalOrElseThrow();
     }
+  }
+
+  @Test
+  void toStringWorksInTheFinalizerOfACancelledProgram() {
+    var latch = CountDownLatch.of(1);
+    var description = new AtomicReference<String>();
+    // a finalizer is a usual place to log, and it runs when the program has already been cancelled
+    var program = ensuring(latch.await(), task(() -> description.set(latch.toString())));
+
+    var fiber = fork(program).evalOrElseThrow();
+    awaitWaiting(latch, 1);
+    fiber.cancel().evalOrElseThrow();
+
+    assertThat(description).hasValue("CountDownLatch[count=1]");
   }
 
   private static void awaitWaiting(CountDownLatch latch, int expected) {
