@@ -172,5 +172,7 @@
  * @see Schedule
  * @see Diesel
  */
-@org.jspecify.annotations.NullMarked
+@NullMarked
 package com.github.tonivade.diesel;
+
+import org.jspecify.annotations.NullMarked;
