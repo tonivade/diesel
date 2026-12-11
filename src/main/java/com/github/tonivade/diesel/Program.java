@@ -1192,6 +1192,18 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * Evaluates the program asynchronously without using any state and the default executor
    * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
    *
+   * <p>If the program completes normally, the returned future completes with its
+   * {@link Result}. If the program throws an exception, or the provided executor
+   * rejects the task, the future completes exceptionally with the corresponding
+   * exception. Typed failures represented by {@link Result} are returned normally
+   * and do not complete the future exceptionally.
+   *
+   * <p>Cancellation is cooperative and does not necessarily complete the future
+   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
+   * cancellation process, signalling the program to stop. The future completes
+   * only after the program has stopped and its finalizers, including those of any
+   * forked computations, have finished executing.
+   *
    * @return the result of the evaluation
    */
   default CompletableFuture<Result<E, T>> evalAsync() {
@@ -1201,6 +1213,18 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   /**
    * Evaluates the program asynchronously using the provided state and the default executor
    * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   *
+   * <p>If the program completes normally, the returned future completes with its
+   * {@link Result}. If the program throws an exception, or the provided executor
+   * rejects the task, the future completes exceptionally with the corresponding
+   * exception. Typed failures represented by {@link Result} are returned normally
+   * and do not complete the future exceptionally.
+   *
+   * <p>Cancellation is cooperative and does not necessarily complete the future
+   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
+   * cancellation process, signalling the program to stop. The future completes
+   * only after the program has stopped and its finalizers, including those of any
+   * forked computations, have finished executing.
    *
    * @param state the state used to evaluate the program
    * @return the result of the evaluation
@@ -1212,6 +1236,18 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   /**
    * Evaluates the program asynchronously using the provided state and executor returning
    * a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   *
+   * <p>If the program completes normally, the returned future completes with its
+   * {@link Result}. If the program throws an exception, or the provided executor
+   * rejects the task, the future completes exceptionally with the corresponding
+   * exception. Typed failures represented by {@link Result} are returned normally
+   * and do not complete the future exceptionally.
+   *
+   * <p>Cancellation is cooperative and does not necessarily complete the future
+   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
+   * cancellation process, signalling the program to stop. The future completes
+   * only after the program has stopped and its finalizers, including those of any
+   * forked computations, have finished executing.
    *
    * @param state the state used to evaluate the program
    * @param executor executor to be used to execute the program
