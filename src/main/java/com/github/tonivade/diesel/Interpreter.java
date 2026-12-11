@@ -413,7 +413,8 @@ final class Interpreter {
     return start(state, program, executor, token, future);
   }
 
-  private static <S, E, T> CancelableFuture<Result<E, T>> start(S state, Program<S, E, T> program, Executor executor,
+  private static <S, E, T> CancelableFuture<Result<E, T>> start(
+        @Nullable S state, Program<S, E, T> program, Executor executor,
       CancelToken token, CancelableFuture<Result<E, T>> future) {
     try {
       executor.execute(() -> runForked(state, token, program, future));
