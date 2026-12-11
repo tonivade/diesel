@@ -1574,16 +1574,19 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * <p>The returned {@link Fiber} can be joined, cancelled or polled. Cancelling it cancels the
    * program: it stops at its next step and runs its finalizers.
    *
-   * <p>The forked program is a child of the program that forks it, and it doesn't outlive it:
+   * <p>If the program that forks it runs in a fiber, like a forked program, a branch of a
+   * concurrent combinator such as {@code parZip}, or a supervised program, the forked program is
+   * its child, and it doesn't outlive it: when that program ends, however it ends, the forked
+   * program is cancelled if it's still running, and that program only completes once the forked
+   * program has stopped and run its finalizers. To keep its result, join it before.
+   *
+   * <p>Otherwise, the forked program has no parent: it isn't cancelled with the program that forks
+   * it, nobody waits for it, and it keeps running until it finishes or its fiber is cancelled. That
+   * is the case of a program forked:
    * <ul>
-   *   <li>When that program ends, however it ends, the forked program is cancelled if it's still
-   *   running, and that program only completes once the forked program has stopped and run its
-   *   finalizers. To keep its result, join it before.</li>
-   *   <li>A program forked by an evaluation that isn't running inside another forked program, like
-   *   {@code eval} called from the main method, has no parent: it keeps running when the
-   *   evaluation ends, until it finishes or its fiber is cancelled.</li>
-   *   <li>If it's forked in an uncancelable region, like a finalizer, it can't be cancelled, and
-   *   nobody waits for it either.</li>
+   *   <li>by a program evaluated directly, not in a fiber, like with {@code eval} called from the
+   *   main method;</li>
+   *   <li>in an uncancelable region, like a finalizer.</li>
    * </ul>
    *
    * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
@@ -1615,16 +1618,19 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * <p>If the executor refuses to run the program, like a {@code RejectedExecutionException} of a
    * full or shut down executor, the fork doesn't fail: the returned fiber fails with that error.
    *
-   * <p>The forked program is a child of the program that forks it, and it doesn't outlive it:
+   * <p>If the program that forks it runs in a fiber, like a forked program, a branch of a
+   * concurrent combinator such as {@code parZip}, or a supervised program, the forked program is
+   * its child, and it doesn't outlive it: when that program ends, however it ends, the forked
+   * program is cancelled if it's still running, and that program only completes once the forked
+   * program has stopped and run its finalizers. To keep its result, join it before.
+   *
+   * <p>Otherwise, the forked program has no parent: it isn't cancelled with the program that forks
+   * it, nobody waits for it, and it keeps running until it finishes or its fiber is cancelled. That
+   * is the case of a program forked:
    * <ul>
-   *   <li>When that program ends, however it ends, the forked program is cancelled if it's still
-   *   running, and that program only completes once the forked program has stopped and run its
-   *   finalizers. To keep its result, join it before.</li>
-   *   <li>A program forked by an evaluation that isn't running inside another forked program, like
-   *   {@code eval} called from the main method, has no parent: it keeps running when the
-   *   evaluation ends, until it finishes or its fiber is cancelled.</li>
-   *   <li>If it's forked in an uncancelable region, like a finalizer, it can't be cancelled, and
-   *   nobody waits for it either.</li>
+   *   <li>by a program evaluated directly, not in a fiber, like with {@code eval} called from the
+   *   main method;</li>
+   *   <li>in an uncancelable region, like a finalizer.</li>
    * </ul>
    *
    * <p>A child that doesn't stop right away when it's cancelled delays the program that forked it:
