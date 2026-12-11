@@ -1192,7 +1192,6 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * Evaluates the program asynchronously without using any state and the default executor
    * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
    *
-   * @param state the state used to evaluate the program
    * @return the result of the evaluation
    */
   default CompletableFuture<Result<E, T>> evalAsync() {
@@ -1211,11 +1210,11 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   }
 
   /**
-   * Evaluates the program asynchronously using the provided state an executor returning
+   * Evaluates the program asynchronously using the provided state and executor returning
    * a {@link CompletableFuture} which will be completed with the result of the evaluation.
    *
    * @param state the state used to evaluate the program
-   * @param executor executor to be used to execute the prgram
+   * @param executor executor to be used to execute the program
    * @return the result of the evaluation
    */
   default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state, Executor executor) {
