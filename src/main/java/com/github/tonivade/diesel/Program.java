@@ -1208,7 +1208,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * @return the result of the evaluation
    */
   default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state, Executor executor) {
-    return Interpreter.runAsync(state, this, executor);
+    return Interpreter.runAsync(this, state, executor);
   }
 
   /**
