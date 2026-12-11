@@ -80,9 +80,12 @@
  * executor backed by virtual threads.
  *
  * <p>{@code fork} starts a program asynchronously and returns a {@link Fiber}. A fiber can be
- * joined, cancelled, or polled for its current outcome. Child fibers are linked to the lifetime
- * of their parent: cancelling the parent cancels its children, and cancellation waits for child
- * cleanup to finish.
+ * joined, cancelled, or polled for its current outcome. A fork is a child of the program that
+ * starts it: when the parent finishes, for any reason, its children that are still running are
+ * cancelled, and the parent waits for their finalizers. Forks started from a top-level
+ * evaluation, or from a finalizer or an uncancelable region, have no parent. Use
+ * {@code forkDaemon}, or a {@link Supervisor}, for work that must outlive the program that starts
+ * it.
  *
  * <p>Parallel combinators use structured cancellation. When a child fails, its siblings are
  * cancelled and their finalizers are allowed to finish before the combined computation
@@ -109,6 +112,11 @@
  * {@link Semaphore} provides cancelable permit-based coordination and can be used to limit
  * concurrent access to a resource or operation.
  *
+ * <p>{@link Deferred} holds a value that is set once and that other programs can wait for, a way
+ * to signal between programs or hand a result from one to others. {@link CountDownLatch} lets
+ * programs wait until a number of operations have completed, and {@link CyclicBarrier} lets a
+ * fixed number of programs wait for each other, again and again.
+ *
  * <h2>Resource management</h2>
  *
  * <p>{@link Resource} describes a lazy acquisition and release lifecycle. Resources can be
@@ -128,8 +136,10 @@
  * <h2>Schedules and time</h2>
  *
  * <p>{@link Schedule} describes reusable policies for retrying or repeating computations.
- * Built-in policies include stopping, infinite recurrence, a fixed delay, and exponential
- * backoff. Policies can be combined, constrained by input predicates, jittered, and capped.
+ * Built-in policies include stopping ({@code stop}), infinite recurrence ({@code forever}), a
+ * limited number of recurrences ({@code recurs}), a fixed delay ({@code spaced}), and exponential
+ * backoff ({@code exponential}). Policies can be combined ({@code and}, {@code or}), constrained
+ * by input predicates ({@code whileInput}, {@code untilInput}), jittered, and capped.
  * Programs and resources can use schedules to control retries and repetition.
  *
  * <p>{@link Delay} is an immutable non-negative time interval used by timing and scheduling

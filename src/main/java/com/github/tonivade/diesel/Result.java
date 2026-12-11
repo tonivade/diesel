@@ -82,6 +82,10 @@ public sealed interface Result<F, S> {
    * {@link VirtualMachineError}, like an {@link OutOfMemoryError}, which is rethrown.
    * Otherwise, a success result is returned with the value from the supplier.
    *
+   * <p>If the supplier throws an {@link InterruptedException}, the interrupted status of the
+   * current thread is restored before returning the failure, so code that runs later on the same
+   * thread can still see that it was interrupted.
+   *
    * @param supplier The supplier to execute.
    * @param <S> The type of the success value.
    * @return A result representing the outcome of the supplier execution.
