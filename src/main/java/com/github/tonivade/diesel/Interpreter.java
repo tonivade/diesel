@@ -52,8 +52,7 @@ final class Interpreter {
       Program<S, E, T> program, @Nullable S state, Executor executor) {
     var token = CancelToken.newRoot();
     var future = new CancelableFuture<Result<E, T>>(token);
-    executor.execute(() -> runForked(state, token, program, future));
-    return future;
+    return start(state, program, executor, token, future);
   }
 
   @SuppressWarnings({ "unchecked", "rawtypes" })
@@ -411,6 +410,11 @@ final class Interpreter {
     var token = parent.newChild();
     var future = new CancelableFuture<Result<E, T>>(token);
     parent.trackFork(future);
+    return start(state, program, executor, token, future);
+  }
+
+  private static <S, E, T> CancelableFuture<Result<E, T>> start(S state, Program<S, E, T> program, Executor executor,
+      CancelToken token, CancelableFuture<Result<E, T>> future) {
     try {
       executor.execute(() -> runForked(state, token, program, future));
     } catch (Throwable e) {
