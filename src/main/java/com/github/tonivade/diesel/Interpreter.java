@@ -69,8 +69,8 @@ final class Interpreter {
   }
 
   @SuppressWarnings({ "unchecked", "rawtypes" })
-  static <S, E, T> Result<E, T> run(Program<S, E, T> self, @Nullable S state, CancelToken token) {
-    Program<S, ?, ?> current = self;
+  static <S, E, T> Result<E, T> run(Program<S, E, T> program, @Nullable S state, CancelToken token) {
+    Program<S, ?, ?> current = program;
     Deque<Frame<S>> stack = new ArrayDeque<>();
     Deque<Region> regions = new ArrayDeque<>();
 
