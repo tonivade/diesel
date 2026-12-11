@@ -1189,6 +1189,29 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   }
 
   /**
+   * Evaluates the program asynchronously using the provided state and the default executor
+   * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   *
+   * @param state the state used to evaluate the program
+   * @return the result of the evaluation
+   */
+  default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state) {
+    return evalAsync(state, Concurrent.DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Evaluates the program asynchronously using the provided state an executor returning
+   * a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   *
+   * @param state the state used to evaluate the program
+   * @param executor executor to be used to execute the prgram
+   * @return the result of the evaluation
+   */
+  default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state, Executor executor) {
+    return Interpreter.runAsync(state, this, executor);
+  }
+
+  /**
    * Maps the program to a new program using the provided mapper function.
    *
    * @param mapper the function used to map the program

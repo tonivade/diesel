@@ -48,6 +48,26 @@ import org.jspecify.annotations.Nullable;
 
 final class Interpreter {
 
+  static <S, E, T> CompletableFuture<Result<E, T>> runAsync(
+      S state, Program<S, E, T> program, Executor executor) {
+    var token = CancelToken.newRoot();
+    var future = new CancelableFuture<Result<E, T>>(token);
+    executor.execute(() -> {
+      if (future.start()) {
+        try {
+          var result = Interpreter.run(program, state, token);
+          future.complete(result);
+        } catch (Throwable error) {
+          Fatal.rethrowIfFatal(error);
+          future.fail(error, token.isCancelled());
+        } finally {
+          token.detachFromParent();
+        }
+      }
+    });
+    return future;
+  }
+
   @SuppressWarnings({ "unchecked", "rawtypes" })
   static <S, E, T> Result<E, T> run(Program<S, E, T> self, @Nullable S state, CancelToken token) {
     Program<S, ?, ?> current = self;
