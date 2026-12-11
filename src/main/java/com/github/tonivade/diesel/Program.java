@@ -1204,6 +1204,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * only after the program has stopped and its finalizers, including those of any
    * forked computations, have finished executing.
    *
+   * <p>A successful cancellation request does not guarantee that the future will
+   * complete as cancelled. If the program finishes before observing the
+   * cancellation request, the future may still complete normally with its result.
+   *
    * @return the result of the evaluation
    */
   default CompletableFuture<Result<E, T>> evalAsync() {
@@ -1225,6 +1229,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * cancellation process, signalling the program to stop. The future completes
    * only after the program has stopped and its finalizers, including those of any
    * forked computations, have finished executing.
+   *
+   * <p>A successful cancellation request does not guarantee that the future will
+   * complete as cancelled. If the program finishes before observing the
+   * cancellation request, the future may still complete normally with its result.
    *
    * @param state the state used to evaluate the program
    * @return the result of the evaluation
@@ -1248,6 +1256,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * cancellation process, signalling the program to stop. The future completes
    * only after the program has stopped and its finalizers, including those of any
    * forked computations, have finished executing.
+   *
+   * <p>A successful cancellation request does not guarantee that the future will
+   * complete as cancelled. If the program finishes before observing the
+   * cancellation request, the future may still complete normally with its result.
    *
    * @param state the state used to evaluate the program
    * @param executor executor to be used to execute the program

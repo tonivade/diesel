@@ -140,7 +140,7 @@ class EvalAsyncTest {
   }
 
   @Test
-  void propagatesExecutorRejection() {
+  void completesExceptionallyWhenExecutorRejects() {
     Executor rejecting = _ -> {
       throw new RejectedExecutionException();
     };
