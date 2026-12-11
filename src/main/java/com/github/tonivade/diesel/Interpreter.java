@@ -55,7 +55,7 @@ final class Interpreter {
     executor.execute(() -> {
       if (future.start()) {
         try {
-          var result = Interpreter.run(program, state, token);
+          var result = run(program, state, token);
           future.complete(result);
         } catch (Throwable error) {
           Fatal.rethrowIfFatal(error);
