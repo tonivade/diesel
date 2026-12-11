@@ -2,12 +2,12 @@
 
 //DEPS org.openjdk.jmh:jmh-core:1.37
 //DEPS org.openjdk.jmh:jmh-generator-annprocess:1.37
-//DEPS com.github.tonivade:diesel:${diesel.version:0.15}
+//DEPS com.github.tonivade:diesel:${diesel.version:0.16}
 //REPOS mavenlocal,mavencentral
 
 // Runs against the diesel version given with -Ddiesel.version, the last release by default. To
 // measure the working copy: ./gradlew publishToMavenLocal, and then
-//   jbang run -Ddiesel.version=0.15-SNAPSHOT benchmarks/<Benchmark>.java
+//   jbang run -Ddiesel.version=0.17-SNAPSHOT benchmarks/<Benchmark>.java
 
 //JAVA 25+
 

@@ -80,12 +80,13 @@
  * executor backed by virtual threads.
  *
  * <p>{@code fork} starts a program asynchronously and returns a {@link Fiber}. A fiber can be
- * joined, cancelled, or polled for its current outcome. A fork is a child of the program that
- * starts it: when the parent finishes, for any reason, its children that are still running are
- * cancelled, and the parent waits for their finalizers. Forks started from a top-level
- * evaluation, or from a finalizer or an uncancelable region, have no parent. Use
- * {@code forkDaemon}, or a {@link Supervisor}, for work that must outlive the program that starts
- * it.
+ * joined, cancelled, or polled for its current outcome. A program that runs in a fiber, like a
+ * forked program, a branch of a parallel combinator, or a supervised program, owns the forks it
+ * starts: when it finishes, for any reason, its forks that are still running are cancelled, and it
+ * waits for their finalizers. A program evaluated directly with {@code eval}, not in a fiber,
+ * doesn't: its forks have no parent and keep running after the evaluation ends, and so do forks
+ * started from a finalizer or an uncancelable region. Use {@code forkDaemon}, or a
+ * {@link Supervisor}, for work that must outlive the program that starts it.
  *
  * <p>Parallel combinators use structured cancellation. When a child fails, its siblings are
  * cancelled and their finalizers are allowed to finish before the combined computation

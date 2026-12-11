@@ -7,18 +7,19 @@
 
 A `Program<S, E, T>` describes a computation that uses a context of type `S`, can fail with an error of type `E`, and produces a value of type `T`. Programs are declarative: building a program does not run its effects. Evaluation starts only when you call `eval(...)` or another evaluation method.
 
-## What's new in 0.15
+## What's new in 0.16
 
-Diesel 0.15 expands the runtime with structured fibers, supervised background work, resource management, synchronization primitives, and composable retry policies. The release also improves cancellation, the interpreter, and compile-time DSL generation.
+Diesel 0.16 makes forks structured, adds two synchronization primitives, and documents the library at the package level.
 
-- **Fibers and concurrency:** `fork()` returns a `Fiber` with `join()`, `cancel()`, and `poll()`. Parallel combinators have structured cancellation: when a child fails, siblings are cancelled and their finalizers finish before the combined program completes.
-- **Supervised background work:** `Supervisor` lets programs outlive the computation that starts them while keeping their lifetime bounded by a resource scope. On release, a supervisor either cancels its running programs and waits for cleanup, or waits for them to finish naturally.
-- **Synchronization:** new `Queue` and `Semaphore` primitives provide cancelable, FIFO coordination. Queues can be bounded or unbounded, support non-blocking operations, and can be closed.
-- **Resource management:** `Resource` describes lazy acquisition/use/release lifecycles, supports composition, and releases resources in reverse acquisition order. `makeCase` and `bracketCase` expose the final `Outcome` to cleanup code.
-- **Retry policies and time:** `Schedule` provides reusable policies such as recurrence limits, spaced and exponential delays, jitter, caps, and input predicates. `Delay` represents bounded time intervals, while `Clock` makes time access and measurement available through the program context.
-- **Program lifecycle:** `Outcome` distinguishes success, typed failure, thrown exceptions, and cancellation. `Combine.onExit` and the case-aware resource combinators make exit handling more expressive.
-- **Runtime and DSL generation:** execution has been extracted into the dedicated `Interpreter`; the annotation processor adds support for varargs and methods that declare thrown exceptions, alongside improvements to generic type handling and validation.
-- **Examples and reliability:** examples cover queues, producer/consumer workflows, background workers, resources, schedules, semaphores, and supervised tasks. The release also includes extensive cancellation, resource, queue, semaphore, and supervisor tests.
+- **Structured forks (behavior change):** a program that runs in a fiber, like a forked program, a branch of a parallel combinator such as `parZip`, or a supervised program, now owns the forks it starts. When it finishes, for any reason, its forks that are still running are cancelled, and it waits for their finalizers. In 0.15, they were cancelled only when it was cancelled, and could outlive it when it finished normally. A program evaluated directly with `eval()` doesn't run in a fiber, so its forks have no parent and keep running after `eval` returns, as in 0.15; neither do forks started from a finalizer or an uncancelable region.
+- **Daemon forks:** `forkDaemon()` and `forkDaemon(executor)`, also available as `Concurrent.forkDaemon`, start a fork that is not a child of the program that starts it: it runs until it finishes or its fiber is cancelled. Prefer a `Supervisor` when its lifetime must be bounded by a scope.
+- **Supervised programs:** the forks of a supervised program are its children too, so they no longer outlive the supervisor, unless they are forked with `forkDaemon`.
+- **Synchronization:** new `CountDownLatch`, to wait until a number of operations have completed, and `CyclicBarrier`, to make a fixed number of programs wait for each other, again and again. A barrier is broken when a waiting participant is cancelled, and stays broken until `reset()`.
+- **Null safety:** the packages are annotated with JSpecify's `@NullMarked`, and JSpecify is now an `api` dependency, so null-checking tools in your project see the annotations.
+- **Fixes:** `Result.attempt`, `Program.attempt`, and the generated DSL methods restore the interrupted status of the thread when the operation throws `InterruptedException`. The `toString()` of `CountDownLatch` and `Semaphore` no longer fails when it's called from a cancelled program, like in a finalizer.
+- **Documentation and examples:** new package documentation, and new `CountDownLatchExample` and `CyclicBarrierExample` examples.
+
+**Upgrading from 0.15:** a program that runs in a fiber, and forks work and finishes without joining it, now cancels that work. Use `forkDaemon()` or a `Supervisor` for work that must outlive it. Code that inspects the `Program.Forked` record must account for its new `daemon` component.
 
 > Diesel is under active development. APIs and behavior may change between releases.
 
@@ -61,8 +62,8 @@ Add Diesel to both the compile classpath and the annotation processor path:
 
 ```kotlin
 dependencies {
-    implementation("com.github.tonivade:diesel:0.15")
-    annotationProcessor("com.github.tonivade:diesel:0.15")
+    implementation("com.github.tonivade:diesel:0.16")
+    annotationProcessor("com.github.tonivade:diesel:0.16")
 }
 ```
 
@@ -82,7 +83,7 @@ Add the library as a dependency:
 <dependency>
     <groupId>com.github.tonivade</groupId>
     <artifactId>diesel</artifactId>
-    <version>0.15</version>
+    <version>0.16</version>
 </dependency>
 ```
 
@@ -98,7 +99,7 @@ Configure the annotation processor in the Maven Compiler Plugin as well:
       <path>
         <groupId>com.github.tonivade</groupId>
         <artifactId>diesel</artifactId>
-        <version>0.15</version>
+        <version>0.16</version>
       </path>
     </annotationProcessorPaths>
   </configuration>
@@ -346,6 +347,23 @@ The parallel collection combinators are fail-fast: when one child fails, the oth
 
 If a fiber finishes before it observes cancellation, its completed result is preserved. Canceling a fiber does not turn a successfully completed computation into a canceled one.
 
+Forks are structured: a program that runs in a fiber, like a forked program, a branch of a parallel combinator such as `parZip`, or a supervised program, owns the forks it starts. When it finishes, for any reason, its forks that are still running are cancelled, and it waits for their finalizers before it completes. Join a fork if its result is needed, or start it with `forkDaemon()` (or `forkDaemon(executor)`) if it must keep running after the program finishes:
+
+```java
+Program<Void, Void, String> handler = pipe(
+    forkDaemon(refreshCache()), // runs until it ends on its own: its fiber isn't needed
+    _ -> fork(sendMetrics()),   // cancelled when the handler finishes, if still running
+    _ -> handleRequest()
+);
+
+// the handler runs in a fiber, so it owns the forks it starts
+var response = pipe(fork(handler), fiber -> fiber.join());
+```
+
+A daemon runs until it finishes or its fiber is cancelled, so keep its fiber if you may need to stop it, or use a [Supervisor](#supervised-background-work) when its lifetime must be bounded by a scope.
+
+A program evaluated directly with `eval()` doesn't run in a fiber, so its forks have no parent: they keep running after `eval` returns, unless they are joined or cancelled. Forks started from a finalizer or an uncancelable region have no parent either.
+
 To choose a custom executor:
 
 ```java
@@ -363,7 +381,7 @@ Choose an executor appropriate to the work. Virtual threads are a good default f
 
 ## Supervised background work
 
-A normal `fork()` creates a child fiber whose lifetime is linked to the program that starts it: when that parent is cancelled, the child is cancelled too. Use `Supervisor` when background work must be allowed to outlive the request or program that started it, while still having an explicit owner responsible for shutting it down.
+A normal `fork()` from a program that runs in a fiber creates a child fiber whose lifetime is linked to that program: when it finishes or is cancelled, the child is cancelled too. Use `Supervisor` when background work must be allowed to outlive the request or program that started it, while still having an explicit owner responsible for shutting it down.
 
 A supervisor is acquired as a `Resource`. This makes its scope explicit: when the resource is released, it stops accepting new programs and waits for every program it admitted to finish shutting down.
 
@@ -385,13 +403,13 @@ There are two shutdown policies:
 
 The release runs to completion even if the program using the supervisor is cancelled. While release is in progress, the supervisor is already closed, so attempts to start more work fail with `SupervisorClosedException`.
 
-A custom executor can be supplied with `Supervisor.make(await, executor)`, or per program with `supervise(program, executor)`. If an executor rejects a task, the returned fiber completes with that failure. A supervised program's own `fork()` children follow the ordinary fiber rules: they are cancelled if the supervised parent is cancelled, but can outlive it if it completes normally. If those descendants must share the supervisor's lifetime, supervise them explicitly as well.
+A custom executor can be supplied with `Supervisor.make(await, executor)`, or per program with `supervise(program, executor)`. If an executor rejects a task, the returned fiber completes with that failure. A supervised program's own `fork()` children follow the ordinary fiber rules: they are cancelled when the supervised program finishes or is cancelled, so they never outlive the supervisor, unless they are started with `forkDaemon()`. To let one of them outlive the supervised program, but not the supervisor, supervise it with the same supervisor.
 
 See [SupervisorExample.java](examples/SupervisorExample.java) for a complete example with a heartbeat that is cancelled on shutdown and notifications that are allowed to finish.
 
 ## Shared state and synchronization
 
-Diesel provides two small primitives for coordinating programs that share state.
+Diesel provides primitives for coordinating programs that share state or wait for each other.
 
 ### Atomic references: `Ref`
 
@@ -467,6 +485,39 @@ var limitedBatch = semaphore.withPermits(2, processBatch());
 
 Use `acquire()` / `acquire(n)` and `release()` / `release(n)` for manual coordination, or `tryAcquire()` when acquisition must not wait. `withPermit` and `withPermits` release their permits even when the protected program fails or is canceled. Acquisitions are cancelable; permits granted concurrently with cancellation are returned.
 
+### Count-down latches: `CountDownLatch`
+
+`CountDownLatch` lets programs wait until a number of operations have completed. It's created with a count; each `countDown()` decreases it, and the programs waiting in `await()` are released when it reaches zero. The count never increases, so a latch can be used only once.
+
+```java
+var program = pipe(
+    CountDownLatch.<Void, Void>make(workers.size()),
+    latch -> pipe(
+        traverse(id -> fork(worker(id).andThen(latch.countDown())), workers),
+        _ -> latch.await()
+    )
+);
+```
+
+Use `CountDownLatch.of(count)` to create one immediately, and `getCount()` to read the current count. A program waiting in `await()` can be cancelled, like by a `timeout`, without affecting the latch or the other programs waiting on it.
+
+### Cyclic barriers: `CyclicBarrier`
+
+`CyclicBarrier` makes a fixed number of programs, its parties, wait for each other: each one calls `await()` when it reaches the barrier, and all of them are released when the last one arrives. Then the barrier starts a new generation, so it can be used again, for example at the end of every phase of a computation:
+
+```java
+var program = pipe(
+    CyclicBarrier.<Void, Void>make(3),
+    barrier -> parAll(
+        phases(barrier, 1),
+        phases(barrier, 2),
+        phases(barrier, 3)
+    )
+);
+```
+
+If a waiting participant is cancelled, like when its `timeout` expires, the barrier is broken: the other participants waiting, and every participant that arrives later, fail with `CyclicBarrier.BrokenBarrierException`. A broken barrier stays broken until `reset()`, which also fails the participants still waiting. `isBroken()`, `getWaiting()`, and `getParties()` inspect the barrier.
+
 ## Asynchronous operations
 
 Diesel can wait for external asynchronous work and integrate it into a program.
@@ -492,11 +543,11 @@ Use `Program.async` when cancellation should stop waiting but the external opera
 
 ### Fork a program
 
-`fork()` runs a program asynchronously and returns a `Fiber<E, T>`. The no-argument overload uses Diesel's default executor; `fork(executor)` lets you choose one. Use `Fiber.join()` to await the result, `Fiber.cancel()` to cancel and wait for cleanup, and `Fiber.poll()` to inspect completion without waiting. The fiber is linked to the parent program's cancellation scope; use [Supervisor](#supervised-background-work) when the work must outlive its starter.
+`fork()` runs a program asynchronously and returns a `Fiber<E, T>`. The no-argument overload uses Diesel's default executor; `fork(executor)` lets you choose one. Use `Fiber.join()` to await the result, `Fiber.cancel()` to cancel and wait for cleanup, and `Fiber.poll()` to inspect completion without waiting. If the program that forks it runs in a fiber, the new fiber is its child: it's cancelled when that program finishes or is cancelled (see [Fibers](#fibers)). Use `forkDaemon()` or `forkDaemon(executor)` when the work must outlive its starter, or a [Supervisor](#supervised-background-work) when that work must still have an owner.
 
 ### Timeout and sleep
 
-`timeout(Duration)` runs a program with a time limit and uses the default executor; an overload lets you supply an executor. `sleep(Duration)` represents a delay as a program, so the delay composes with the same cancellation and error-handling behavior as other operations.
+`timeout(Delay)` runs a program with a time limit and uses the default executor; an overload lets you supply an executor. `sleep(Delay)` represents a delay as a program, so the delay composes with the same cancellation and error-handling behavior as other operations.
 
 ## Cancellation and resource safety
 
@@ -555,17 +606,17 @@ Programs can express common control-flow policies without executing them during 
 
 ```java
 var retried = callRemoteService()
-    .retry(3, Duration.ofSeconds(1));
+    .retry(3, Delay.ofSeconds(1));
 
 var repeated = refreshCache()
-    .repeat(5, Duration.ofSeconds(10));
+    .repeat(5, Delay.ofSeconds(10));
 
 var measured = computeReport().timed();
 ```
 
 - **`retry(n)`** retries after typed failure up to the configured number of retries. The original attempt is not counted as a retry.
-- **`retry(n, delay)`** waits for the given `Duration` between retries; you can also supply a delay program.
-- **`repeat(n)`** repeats after successful completion the configured number of additional times. A duration or program can be used as the delay between repetitions.
+- **`retry(n, delay)`** waits for the given `Delay` between retries; `retry(schedule)` takes a [`Schedule`](#schedules-and-time) instead.
+- **`repeat(n)`** repeats after successful completion the configured number of additional times. `repeat(n, delay)` waits for the given `Delay` between repetitions, and `repeat(schedule)` takes a `Schedule`.
 - **`timed()`** returns the program's result together with elapsed-time information.
 - **`memoize()`** creates a program that caches its first evaluated success or typed failure for subsequent evaluations.
 
@@ -727,7 +778,7 @@ Program<Void, String, String> readFile(String file) {
 ```
 
 - Traversals are programs, so everything else works with them: `timeout`, `retry`, `catchAll`,
-  cancellation, `parZip`, etc. For example, `source.foldLeft(...).timeout(Duration.ofMillis(100))`
+  cancellation, `parZip`, etc. For example, `source.foldLeft(...).timeout(Delay.ofMillis(100))`
   stops the traversal of an infinite source.
 - The same tail must not be traversed concurrently (from two forks): the iterator behind
   `from*` isn't thread-safe.
