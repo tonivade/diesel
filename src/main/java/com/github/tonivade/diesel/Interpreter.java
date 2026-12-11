@@ -49,7 +49,7 @@ import org.jspecify.annotations.Nullable;
 final class Interpreter {
 
   static <S, E, T> CompletableFuture<Result<E, T>> runAsync(
-      S state, Program<S, E, T> program, Executor executor) {
+      @Nullable S state, Program<S, E, T> program, Executor executor) {
     var token = CancelToken.newRoot();
     var future = new CancelableFuture<Result<E, T>>(token);
     executor.execute(() -> {
