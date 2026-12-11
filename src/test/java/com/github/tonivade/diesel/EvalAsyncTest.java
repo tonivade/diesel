@@ -155,6 +155,31 @@ class EvalAsyncTest {
       .cause().isInstanceOf(RejectedExecutionException.class);
   }
 
+  @Test
+  void evaluatesTheProgramWithTheProvidedState() throws Exception {
+    var program = Program.<String, Void, String>access(state -> state);
+
+    var future = program.evalAsync("diesel");
+
+    assertThat(future.get(5, TimeUnit.SECONDS))
+        .isEqualTo(Result.success("diesel"));
+  }
+
+  @Test
+  void executesOnAnotherThreadWithDefaultExecutor() throws Exception {
+    var caller = Thread.currentThread();
+    var executed = new AtomicReference<Thread>();
+
+    var program = task(() -> executed.set(Thread.currentThread()));
+
+    var future = program.evalAsync();
+
+    assertThat(future.get(5, TimeUnit.SECONDS))
+        .isEqualTo(Result.unit());
+    assertThat(executed.get())
+        .isNotSameAs(caller);
+  }
+
   private static void await(CountDownLatch latch) {
     try {
       if (!latch.await(5, TimeUnit.SECONDS)) {
