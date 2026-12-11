@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -103,6 +104,32 @@ class StructuredForkTest {
 
     assertThat(stopped).isFalse();
     daemon.cancel().evalOrElseThrow();
+    assertThat(stopped).isTrue();
+  }
+
+  @Test
+  void aDaemonForkedOnAnExecutorRunsThereAndOutlivesItsParent() {
+    var started = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    var executed = new AtomicInteger();
+    Executor executor = command -> {
+      executed.incrementAndGet();
+      singleThread.execute(command);
+    };
+    Program<Void, Void, Unit> daemon = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    Program<Void, Void, Unit> parent = pipe(
+        forkDaemon(daemon, executor),
+        fiber -> task(() -> escaped.set(fiber)),
+        _ -> task(() -> await(started)));
+
+    pipe(fork(parent), fiber -> fiber.<Void>join().timeout(Delay.ofSeconds(2))).evalOrElseThrow();
+
+    // the parent has finished, but the daemon keeps running in the given executor
+    assertThat(executed).hasValue(1);
+    assertThat(stopped).isFalse();
+    var fiber = requireNonNull(escaped.get());
+    assertThat(fiber.poll().evalOrElseThrow()).isEmpty();
+    fiber.cancel().evalOrElseThrow();
     assertThat(stopped).isTrue();
   }
 
