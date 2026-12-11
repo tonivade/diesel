@@ -52,19 +52,7 @@ final class Interpreter {
       Program<S, E, T> program, @Nullable S state, Executor executor) {
     var token = CancelToken.newRoot();
     var future = new CancelableFuture<Result<E, T>>(token);
-    executor.execute(() -> {
-      if (future.start()) {
-        try {
-          var result = run(program, state, token);
-          future.complete(result);
-        } catch (Throwable error) {
-          Fatal.rethrowIfFatal(error);
-          future.fail(error, token.isCancelled());
-        } finally {
-          token.detachFromParent();
-        }
-      }
-    });
+    executor.execute(() -> runForked(state, token, program, future));
     return future;
   }
 
