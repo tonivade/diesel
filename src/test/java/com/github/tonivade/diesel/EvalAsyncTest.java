@@ -8,6 +8,7 @@ import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.task;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -85,7 +86,7 @@ class EvalAsyncTest {
     assertThat(future).isCancelled();
 
     // Run the queued task after cancellation: it must not execute the program.
-    queued.get().run();
+    requireNonNull(queued.get()).run();
 
     assertThat(executed).hasValue(0);
     assertThat(future).isCancelled();
