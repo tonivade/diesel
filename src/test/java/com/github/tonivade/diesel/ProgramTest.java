@@ -1223,10 +1223,12 @@ class ProgramTest {
           return value;
         });
 
-    program.eval("diesel");
-    program.eval("diesel");
+    var result1 = program.eval("diesel");
+    var result2 = program.eval("diesel");
 
     assertThat(calls).hasValue(2);
+    assertThat(result1).isEqualTo(Result.success(6));
+    assertThat(result2).isEqualTo(Result.success(6));
   }
 
   @Test
