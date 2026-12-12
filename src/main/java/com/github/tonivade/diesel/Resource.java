@@ -757,7 +757,8 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
 
     // this one first, and then the other, even if this one throws
     default Release<S> andThen(Release<S> other) {
-      return outcome -> apply(outcome).ensuring(other.apply(outcome));
+      return outcome -> suspend(() -> apply(outcome))
+          .ensuring(suspend(() -> other.apply(outcome)));
     }
   }
 }

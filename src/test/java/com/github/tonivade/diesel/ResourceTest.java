@@ -172,6 +172,37 @@ class ResourceTest {
     assertThat(result).isEqualTo(Result.success(50_000));
   }
 
+  @Test
+  void aLongLeftNestedFlatMapChainReleasesWithoutOverflowingTheStack() {
+    var released = new AtomicInteger();
+    var resource = Resource.<Void, String, Integer>of(0);
+    for (int i = 0; i < 50_000; i++) {
+      resource = resource.flatMap(x ->
+          Resource.make(success(x + 1), _ -> task(released::incrementAndGet)));
+    }
+
+    var result = resource.use(Program::success).eval();
+
+    assertThat(result).isEqualTo(Result.success(50_000));
+    assertThat(released).hasValue(50_000);
+  }
+
+  @Test
+  void aLongRightNestedFlatMapChainReleasesWithoutOverflowingTheStack() {
+    var released = new AtomicInteger();
+
+    assertThat(rightNested(50_000, released).use(Program::success).eval())
+        .isEqualTo(Result.success(0));
+    assertThat(released).hasValue(50_001);
+  }
+
+  private static Resource<Void, String, Integer> rightNested(int n, AtomicInteger released) {
+    var leaf = Resource.<Void, String, Integer>make(
+        success(n), _ -> task(released::incrementAndGet));
+    // the mapper runs lazily, during acquisition, so building this doesn't recurse
+    return n == 0 ? leaf : leaf.flatMap(_ -> rightNested(n - 1, released));
+  }
+
   // ---------------------------------------------------------------------------------------------
   // composition
   // ---------------------------------------------------------------------------------------------
