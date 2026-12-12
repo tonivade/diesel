@@ -105,9 +105,7 @@ class EvalAsyncTest {
     var executor = Executors.newSingleThreadExecutor();
 
     try {
-      var program = task(started::countDown)
-          .andThen(never())
-          .ensuring(task(finalized::countDown));
+      Program<Void, Void, Unit> program = ensuring(pipe(task(started::countDown), _ -> never()), task(finalized::countDown));
 
       var future = program.evalAsync(null, executor);
 
@@ -129,13 +127,10 @@ class EvalAsyncTest {
     var childStarted = new CountDownLatch(1);
     var childFinalized = new CountDownLatch(1);
 
-    var child = task(childStarted::countDown)
-        .andThen(never())
-        .ensuring(task(childFinalized::countDown));
+    Program<Void, Void, Unit> child = ensuring(pipe(task(childStarted::countDown), _ -> never()), task(childFinalized::countDown));
 
     // The parent finishes normally while its child is still running.
-    var parent = child.fork()
-        .andThen(task(() -> await(childStarted)));
+    Program<Void, Void, Unit> parent = pipe(fork(child), _ -> task(() -> await(childStarted)));
 
     var future = parent.evalAsync();
 
@@ -190,7 +185,7 @@ class EvalAsyncTest {
   @Test
   void unlikeEvalItCancelsTheForksStillRunningWhenTheProgramFinishes() {
     var evalStopped = runLeavingAForkRunning(Program::evalOrElseThrow);
-    var evalAsyncStopped = runLeavingAForkRunning(program -> program.evalAsync().join().getOrElseThrow());
+    var evalAsyncStopped = runLeavingAForkRunning(program -> program.evalAsync().orTimeout(5, TimeUnit.SECONDS).join().getOrElseThrow());
 
     // with eval the fork has no parent, so it keeps running after the program finishes
     assertThat(evalStopped).isFalse();
@@ -212,7 +207,7 @@ class EvalAsyncTest {
     var fiber = fork(caller).evalOrElseThrow();
     await(started);
     await(stored);
-    fiber.cancel().evalOrElseThrow();
+    fiber.cancel().timeout(Delay.ofSeconds(5)).evalOrElseThrow();
 
     // the caller has stopped, but the evaluation it started keeps running
     var future = requireNonNull(evaluation.get());
@@ -235,14 +230,14 @@ class EvalAsyncTest {
 
     var fiber = evaluation.apply(program);
     var result = stopped.get();
-    fiber.cancel().evalOrElseThrow();
+    fiber.cancel().timeout(Delay.ofSeconds(5)).evalOrElseThrow();
     return result;
   }
 
   private static void await(CountDownLatch latch) {
     try {
       if (!latch.await(5, TimeUnit.SECONDS)) {
-        throw new AssertionError("the child never started");
+        throw new AssertionError("the latch was never released");
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();

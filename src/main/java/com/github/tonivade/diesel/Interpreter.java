@@ -48,6 +48,12 @@ import org.jspecify.annotations.Nullable;
 
 final class Interpreter {
 
+  /**
+   * Starts a program on the executor and returns the future of its result, see {@link #runForked}.
+   *
+   * <p>The program gets a root token, not tracked by any parent: it isn't linked to the caller, so
+   * cancelling the program that calls it, if any, doesn't cancel it. Only its future does.
+   */
   static <S, E, T> CompletableFuture<Result<E, T>> runAsync(
       Program<S, E, T> program, @Nullable S state, Executor executor) {
     var token = CancelToken.newRoot();
