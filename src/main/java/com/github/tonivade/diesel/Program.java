@@ -68,7 +68,8 @@ import org.jspecify.annotations.Nullable;
  */
 public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
   permits Pure, Catch, Raise, FlatMap, FlatMapError, FoldMap, Transformed, Async,
-    Forked, Access, Suspend, Finalize, Memoized, Uncancelable, UncancelableWith, Polled {
+    Forked, Access, Suspend, Finalize, Memoized, Uncancelable, UncancelableWith, Polled,
+    Local {
 
   /**
    * A program that completes successfully with no meaningful value.
@@ -1484,6 +1485,14 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    */
   default Program<S, Void, Result<E, T>> materialize() {
     return transform(Result::success);
+  }
+
+  default <R> Program<R, E, T> local(Function<? super R, ? extends S> mapper) {
+    return new Local<>(this, mapper);
+  }
+
+  default Program<Void, E, T> provide(S environment) {
+    return local(_ -> environment);
   }
 
   /**

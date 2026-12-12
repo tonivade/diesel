@@ -541,3 +541,11 @@ final class AST {
     }
   }
 }
+
+record Local<S, R, E, T>(Program<R, E, T> current, Function<? super S, ? extends R> mapper) implements Program<S, E, T> {
+
+  public Local {
+    requireNonNull(current);
+    requireNonNull(mapper);
+  }
+}

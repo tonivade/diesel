@@ -26,6 +26,7 @@ import com.github.tonivade.diesel.AST.UncancelableWith;
 import com.github.tonivade.diesel.Frame.CatchFrame;
 import com.github.tonivade.diesel.Frame.FinalizerFrame;
 import com.github.tonivade.diesel.Frame.FoldFrame;
+import com.github.tonivade.diesel.Frame.LocalFrame;
 import com.github.tonivade.diesel.Frame.Region;
 import com.github.tonivade.diesel.Frame.RemaskFrame;
 import com.github.tonivade.diesel.Frame.TransformFrame;
@@ -76,10 +77,11 @@ final class Interpreter {
   }
 
   @SuppressWarnings({ "unchecked", "rawtypes" })
-  static <S, E, T> Result<E, T> run(Program<S, E, T> program, @Nullable S state, CancelToken token) {
-    Program<S, ?, ?> current = program;
-    Deque<Frame<S>> stack = new ArrayDeque<>();
+  static <S, E, T> Result<E, T> run(Program<S, E, T> program, @Nullable S initialState, CancelToken token) {
+    Program<?, ?, ?> current = program;
+    Deque<Frame> stack = new ArrayDeque<>();
     Deque<Region> regions = new ArrayDeque<>();
+    @Nullable Object state = initialState;
 
     while (true) {
       try {
@@ -138,14 +140,17 @@ final class Interpreter {
                 }
                 case UnmaskFrame(var region) -> regions.remove(region);
                 case RemaskFrame(var region) -> regions.push(region);
-                case CatchFrame<S> _ -> {
+                case LocalFrame(var previous) -> {
+                  state = previous;
+                }
+                case CatchFrame _ -> {
                   // leaving a catchAll scope normally, its handler no longer applies
                 }
               }
             }
           }
           case FlatMap(var source, var next) -> {
-            stack.push(Frame.fold(null, (Function<Object, Program<S, ?, ?>>) next));
+            stack.push(Frame.fold(null, (Function<Object, Program<?, ?, ?>>) next));
             current = source;
           }
           case Transformed(var source, var transform) -> {
@@ -154,33 +159,40 @@ final class Interpreter {
           }
           case FoldMap(var source, var onFailure, var onSuccess) -> {
             stack.push(Frame.fold(
-                (Function<Object, Program<S, ?, ?>>) onFailure,
-                (Function<Object, Program<S, ?, ?>>) onSuccess));
+                (Function<Object, Program<?, ?, ?>>) onFailure,
+                (Function<Object, Program<?, ?, ?>>) onSuccess));
             current = source;
           }
           case FlatMapError(var source, var next) -> {
-            stack.push(Frame.fold((Function<Object, Program<S, ?, ?>>) next, null));
+            stack.push(Frame.fold((Function<Object, Program<?, ?, ?>>) next, null));
             current = source;
           }
           case Suspend(var supplier) -> {
             current = supplier.get();
           }
           case Catch(var source, var recover) -> {
-            stack.push(Frame.catch_((Function<Throwable, Program<S, ?, ?>>) recover));
+            stack.push(Frame.catch_((Function<Throwable, Program<?, ?, ?>>) recover));
             current = source;
           }
           case Raise(var throwable) -> {
             return sneakyThrow(throwable.get());
           }
           case Finalize(var source, var finalizer) -> {
-            stack.push(Frame.finalizer((Function<Outcome<?, ?>, Program<S, Void, ?>>) finalizer));
+            stack.push(Frame.finalizer((Function<Outcome<?, ?>, Program<?, Void, ?>>) finalizer));
             current = source;
           }
           case Access(var mapper) -> {
-            current = mapper.apply(state);
+            var f = (Function<Object, Program<?, ?, ?>>) mapper;
+            current = f.apply(state);
+          }
+          case Local(var source, var mapper) -> {
+            var f = (Function<Object, Program<?, ?, ?>>) mapper;
+            stack.push(Frame.local(state));
+            state = f.apply(state);
+            current = source;
           }
           case Async(var callback) -> {
-            var async = (BiConsumer<S, CompletableFuture<?>>) callback;
+            var async = (BiConsumer<Object, CompletableFuture<?>>) callback;
             var result = regions.isEmpty() ?
                 awaitCancelable(state, async, token) : awaitUncancelable(state, async);
             current = Program.from(result);
@@ -228,7 +240,7 @@ final class Interpreter {
               // A cancelled program never runs it: shouldStop stops it before the next step, and the
               // unwinding goes on, so a cancellation can't be caught. The step is marked, so that
               // cancellation keeps the exception as suppressed
-              current = new Suspend(new Recover<>(recover, e));
+              current = new Suspend(new Recover(recover, e));
               resumed = true;
             }
             case FinalizerFrame(var finalizer) -> {
@@ -247,10 +259,13 @@ final class Interpreter {
             }
             case UnmaskFrame(var region) -> regions.remove(region);
             case RemaskFrame(var region) -> regions.push(region);
-            case FoldFrame<S> _ -> {
+            case LocalFrame(var previous) -> {
+              state = previous;
+            }
+            case FoldFrame _ -> {
               // a continuation inside the catchAll scope, discarded
             }
-            case TransformFrame<S> _ -> {
+            case TransformFrame _ -> {
               // a continuation inside the catchAll scope, discarded
             }
           }
@@ -286,8 +301,8 @@ final class Interpreter {
    * be woken up: until the wait is over, a cancellation of the program fails the future it is
    * waiting on, and {@code join()} throws right away.
    */
-  private static <S> Result<?, ?> awaitCancelable(
-      @Nullable S state, BiConsumer<S, CompletableFuture<?>> async, CancelToken token) {
+  private static Result<?, ?> awaitCancelable(
+      @Nullable Object state, BiConsumer<Object, CompletableFuture<?>> async, CancelToken token) {
     var future = new CompletableFuture<Result<?, ?>>();
     var wakeUpOnCancel = token.onCancel(() -> future.completeExceptionally(new CancelToken.CancelledException(token)));
     try {
@@ -337,7 +352,7 @@ final class Interpreter {
    * neither is lost. It compares the instances because an exception can't suppress itself.
    */
   @SuppressWarnings("ReferenceEquality")
-  private static <S> void runFinalizer(Deque<Frame<S>> stack, Deque<Region> regions, Throwable e) {
+  private static <S> void runFinalizer(Deque<Frame> stack, Deque<Region> regions, Throwable e) {
     // resumes the unwinding once the finalizer is done, marked so the cancellation keeps it
     stack.push(Frame.fold(
         _ -> Program.raise(new Resume(e)),
@@ -372,7 +387,7 @@ final class Interpreter {
   private static Throwable cancellation(CancelToken token, Program<?, ?, ?> current) {
     var pending = switch (current) {
       case Raise<?, ?, ?>(Resume(var error)) -> error;
-      case Suspend<?, ?, ?>(Recover<?>(_, var error)) -> error;
+      case Suspend<?, ?, ?>(Recover(_, var error)) -> error;
       default -> null;
     };
     if (pending instanceof CancelToken.CancelledException cancelled && cancelled.isFrom(token)) {
@@ -387,10 +402,10 @@ final class Interpreter {
 
   // the handler of a catchAll for an exception that is being unwound. It only marks the step before
   // the handler runs: once the handler has received the exception, it's handled
-  private record Recover<S>(Function<Throwable, Program<S, ?, ?>> recover, Throwable error)
-      implements Supplier<Program<S, ?, ?>> {
+  private record Recover(Function<Throwable, Program<?, ?, ?>> recover, Throwable error)
+      implements Supplier<Program<?, ?, ?>> {
     @Override
-    public Program<S, ?, ?> get() {
+    public Program<?, ?, ?> get() {
       return recover.apply(error);
     }
   }
@@ -404,7 +419,7 @@ final class Interpreter {
   }
 
   // the region ends when the UnmaskFrame is popped
-  private static <S> Region enterUncancelable(Deque<Frame<S>> stack, Deque<Region> regions) {
+  private static <S> Region enterUncancelable(Deque<Frame> stack, Deque<Region> regions) {
     var region = new Region();
     regions.push(region);
     stack.push(Frame.unmask(region));

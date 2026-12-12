@@ -11,53 +11,59 @@ import org.jspecify.annotations.Nullable;
 /**
  * Continuation frames used by {@link Interpreter#run(Program, Object, CancelToken)}.
  */
-sealed interface Frame<S> {
+sealed interface Frame {
 
   final class Region {}
 
-  record TransformFrame<S>(
-    Function<Result<?, ?>, Result<?, ?>> transform) implements Frame<S> {
+  record TransformFrame(
+    Function<Result<?, ?>, Result<?, ?>> transform) implements Frame {
   }
 
   // a null branch means that side isn't handled: the result goes on as it is, like a flatMap with a
   // failure or a flatMapError with a success, without wrapping it again in a new program
-  record FoldFrame<S>(
-    @Nullable Function<Object, Program<S, ?, ?>> onFailure,
-    @Nullable Function<Object, Program<S, ?, ?>> onSuccess) implements Frame<S> {
+  record FoldFrame(
+    @Nullable Function<Object, Program<?, ?, ?>> onFailure,
+    @Nullable Function<Object, Program<?, ?, ?>> onSuccess) implements Frame {
   }
 
-  record CatchFrame<S>(Function<Throwable, Program<S, ?, ?>> recover) implements Frame<S> {}
+  record CatchFrame(Function<Throwable, Program<?, ?, ?>> recover) implements Frame {}
 
-  record FinalizerFrame<S>(Function<Outcome<?, ?>, Program<S, Void, ?>> finalizer) implements Frame<S> {}
+  record FinalizerFrame(Function<Outcome<?, ?>, Program<?, Void, ?>> finalizer) implements Frame {}
 
   // marks the end of an uncancelable region
-  record UnmaskFrame<S>(Region region) implements Frame<S> {}
+  record UnmaskFrame(Region region) implements Frame {}
 
-  record RemaskFrame<S>(Region region) implements Frame<S> {}
+  record RemaskFrame(Region region) implements Frame {}
 
-  static <S> TransformFrame<S> transform(Function<Result<?, ?>, Result<?, ?>> transform) {
-    return new TransformFrame<>(transform);
+  record LocalFrame(@Nullable Object previous) implements Frame {}
+
+  static TransformFrame transform(Function<Result<?, ?>, Result<?, ?>> transform) {
+    return new TransformFrame(transform);
   }
 
-  static <S> FoldFrame<S> fold(
-      @Nullable Function<Object, Program<S, ?, ?>> onFailure,
-      @Nullable Function<Object, Program<S, ?, ?>> onSuccess) {
-    return new FoldFrame<>(onFailure, onSuccess);
+  static FoldFrame fold(
+      @Nullable Function<Object, Program<?, ?, ?>> onFailure,
+      @Nullable Function<Object, Program<?, ?, ?>> onSuccess) {
+    return new FoldFrame(onFailure, onSuccess);
   }
 
-  static <S> CatchFrame<S> catch_(Function<Throwable, Program<S, ?, ?>> recover) {
-    return new CatchFrame<>(recover);
+  static CatchFrame catch_(Function<Throwable, Program<?, ?, ?>> recover) {
+    return new CatchFrame(recover);
   }
 
-  static <S> FinalizerFrame<S> finalizer(Function<Outcome<?, ?>, Program<S, Void, ?>> finalizer) {
-    return new FinalizerFrame<>(finalizer);
+  static FinalizerFrame finalizer(Function<Outcome<?, ?>, Program<?, Void, ?>> finalizer) {
+    return new FinalizerFrame(finalizer);
   }
 
-  static <S> UnmaskFrame<S> unmask(Region region) {
-    return new UnmaskFrame<>(region);
+  static UnmaskFrame unmask(Region region) {
+    return new UnmaskFrame(region);
   }
 
-  static <S> RemaskFrame<S> remask(Region region) {
-    return new RemaskFrame<>(region);
+  static RemaskFrame remask(Region region) {
+    return new RemaskFrame(region);
+  }
+
+  static LocalFrame local(@Nullable Object previous) {
+    return new LocalFrame(previous);
   }
 }
