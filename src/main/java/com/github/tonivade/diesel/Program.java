@@ -1189,81 +1189,61 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   }
 
   /**
-   * Evaluates the program asynchronously without using any state and the default executor
-   * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   * Evaluates the program asynchronously in the default executor, without state, and returns a
+   * future that completes with its result.
    *
-   * <p>If the program completes normally, the returned future completes with its
-   * {@link Result}. If the program throws an exception, or the provided executor
-   * rejects the task, the future completes exceptionally with the corresponding
-   * exception. Typed failures represented by {@link Result} are returned normally
-   * and do not complete the future exceptionally.
+   * <p>See {@link #evalAsync(Object, Executor)} for how the future completes, how the program is
+   * cancelled, and what happens with the programs it forks.
    *
-   * <p>Cancellation is cooperative and does not necessarily complete the future
-   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
-   * cancellation process, signalling the program to stop. The future completes
-   * only after the program has stopped and its finalizers, including those of any
-   * forked computations, have finished executing.
-   *
-   * <p>A successful cancellation request does not guarantee that the future will
-   * complete as cancelled. If the program finishes before observing the
-   * cancellation request, the future may still complete normally with its result.
-   *
-   * @return the result of the evaluation
+   * @return a future that completes with the result of the program
    */
   default CompletableFuture<Result<E, T>> evalAsync() {
     return evalAsync(null);
   }
 
   /**
-   * Evaluates the program asynchronously using the provided state and the default executor
-   * returning a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   * Evaluates the program asynchronously in the default executor, with the given state, and
+   * returns a future that completes with its result.
    *
-   * <p>If the program completes normally, the returned future completes with its
-   * {@link Result}. If the program throws an exception, or the provided executor
-   * rejects the task, the future completes exceptionally with the corresponding
-   * exception. Typed failures represented by {@link Result} are returned normally
-   * and do not complete the future exceptionally.
-   *
-   * <p>Cancellation is cooperative and does not necessarily complete the future
-   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
-   * cancellation process, signalling the program to stop. The future completes
-   * only after the program has stopped and its finalizers, including those of any
-   * forked computations, have finished executing.
-   *
-   * <p>A successful cancellation request does not guarantee that the future will
-   * complete as cancelled. If the program finishes before observing the
-   * cancellation request, the future may still complete normally with its result.
+   * <p>See {@link #evalAsync(Object, Executor)} for how the future completes, how the program is
+   * cancelled, and what happens with the programs it forks.
    *
    * @param state the state used to evaluate the program
-   * @return the result of the evaluation
+   * @return a future that completes with the result of the program
    */
   default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state) {
     return evalAsync(state, Concurrent.DEFAULT_EXECUTOR);
   }
 
   /**
-   * Evaluates the program asynchronously using the provided state and executor returning
-   * a {@link CompletableFuture} which will be completed with the result of the evaluation.
+   * Evaluates the program asynchronously in the given executor, with the given state, and returns
+   * a future that completes with its result.
    *
-   * <p>If the program completes normally, the returned future completes with its
-   * {@link Result}. If the program throws an exception, or the provided executor
-   * rejects the task, the future completes exceptionally with the corresponding
-   * exception. Typed failures represented by {@link Result} are returned normally
-   * and do not complete the future exceptionally.
+   * <p>A typed failure completes the future normally, with a failed {@link Result}. An exception
+   * thrown by the program completes it exceptionally, and so does an executor that refuses to run
+   * the program, like with a {@link java.util.concurrent.RejectedExecutionException}.
    *
-   * <p>Cancellation is cooperative and does not necessarily complete the future
-   * immediately. Calling {@link CompletableFuture#cancel(boolean)} initiates the
-   * cancellation process, signalling the program to stop. The future completes
-   * only after the program has stopped and its finalizers, including those of any
-   * forked computations, have finished executing.
+   * <p>The program runs like a forked program with no parent: it isn't linked to the program that
+   * calls this method, if any, so cancelling that program doesn't cancel this evaluation. And it
+   * owns the programs it forks: when it finishes, for any reason, the ones still running are
+   * cancelled, and the future completes only once they have stopped and run their finalizers.
+   * That's unlike {@link #eval(Object)}, whose forks have no parent and keep running after it
+   * returns.
    *
-   * <p>A successful cancellation request does not guarantee that the future will
-   * complete as cancelled. If the program finishes before observing the
-   * cancellation request, the future may still complete normally with its result.
+   * <p>{@link CompletableFuture#cancel(boolean) cancel} cancels the program. The cancellation is
+   * cooperative: the program stops at its next step and runs its finalizers, and the future
+   * completes as cancelled once it has stopped, not when {@code cancel} returns, so
+   * {@code isDone()} can still be {@code false} right after it. If the program finishes before it
+   * observes the cancellation, the future completes with its result instead.
+   *
+   * <p>{@code cancel} is the only way to stop the program through the future. Completing the
+   * future in any other way, like with {@code complete}, {@code completeExceptionally},
+   * {@code orTimeout} or {@code completeOnTimeout}, leaves the program running, and then it can't
+   * be cancelled anymore. To limit how long the program runs, use {@link #timeout(Delay)} instead.
    *
    * @param state the state used to evaluate the program
-   * @param executor executor to be used to execute the program
-   * @return the result of the evaluation
+   * @param executor the executor used to run the program
+   * @return a future that completes with the result of the program
    */
   default CompletableFuture<Result<E, T>> evalAsync(@Nullable S state, Executor executor) {
     return Interpreter.runAsync(this, state, executor);
