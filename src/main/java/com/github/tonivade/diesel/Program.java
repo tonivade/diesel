@@ -85,8 +85,6 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
     return (Program<S, E, Unit>) UNIT;
   }
 
-
-
   /**
    * Makes a program cancelable inside the uncancelable region it comes from, see
    * {@link Program#uncancelable(Function)}.
