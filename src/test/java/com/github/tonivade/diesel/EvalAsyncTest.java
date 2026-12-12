@@ -178,10 +178,17 @@ class EvalAsyncTest {
     // in another thread: it waits for the finalizer of the other program, which waits for cancel
     var otherCancelled = CompletableFuture.runAsync(() -> fiber.cancel().evalOrElseThrow());
     // released once cancel has returned, which is wrong, or is waiting for the evaluation to stop
-    while (!finalizedWhenCancelReturned.isDone() && !isWaiting(canceller.get())) {
-      Thread.onSpinWait();
+    try {
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (!finalizedWhenCancelReturned.isDone() && !isWaiting(canceller.get())) {
+        if (System.nanoTime() >= deadline) {
+          throw new AssertionError("cancel did not wait for the evaluation");
+        }
+        Thread.onSpinWait();
+      }
+    } finally {
+      release.countDown();
     }
-    release.countDown();
 
     assertThat(finalizedWhenCancelReturned.get(5, TimeUnit.SECONDS)).isTrue();
     assertThat(future.isCancelled()).isTrue();
