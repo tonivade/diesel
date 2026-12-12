@@ -23,6 +23,7 @@ import static com.github.tonivade.diesel.Program.supply;
 import static com.github.tonivade.diesel.Program.suspend;
 import static com.github.tonivade.diesel.Program.task;
 import static com.github.tonivade.diesel.Program.unit;
+import static java.util.function.Function.identity;
 import static java.util.function.Predicate.not;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -1032,6 +1033,218 @@ class ProgramTest {
   void successWithUnitReturnsUnitProgram() {
     assertThat(Program.success(Unit.unit()))
         .isSameAs(Program.unit());
+  }
+
+  @Test
+  void localTransformsTheEnvironment() {
+    var program = Program.<String, Void, Integer>access(String::length)
+        .<Integer>local(length -> "x".repeat(length));
+
+    assertThat(program.eval(3)).isEqualTo(Result.success(3));
+  }
+
+  @Test
+  void localRestoresTheOriginalEnvironment() {
+    var program = Program.<String, Void, String>access(String::toUpperCase)
+        .flatMap(upper ->
+            Program.<Integer, Void, String>access(String::valueOf)
+                .<String>local(value -> value.length())
+                .flatMap(length ->
+                    Program.<String, Void, String>access(String::toLowerCase)
+                        .map(lower -> upper + ":" + length + ":" + lower)
+                )
+        );
+
+    assertThat(program.eval("Diesel"))
+        .isEqualTo(Result.success("DIESEL:6:diesel"));
+  }
+
+  @Test
+  void nestedLocalScopesRestoreTheirPreviousEnvironments() {
+    var program = Program.<String, Void, String>access(String::toUpperCase)
+        .flatMap(upper ->
+            Program.<Integer, Void, String>access(i -> "number:" + i)
+                .flatMap(inner ->
+                    Program.<Integer, Void, String>access(Object::toString)
+                        .flatMap(number ->
+                            Program.<Boolean, Void, String>access(
+                                    b -> b ? "true" : "false")
+                                .<Integer>local(value -> value > 5)
+                                .map(nested ->
+                                    inner + ":" + number + ":" + nested)
+                        )
+                )
+                .local(String::length)
+                .flatMap(inner ->
+                    Program.<String, Void, String>access(String::toLowerCase)
+                        .map(lower -> upper + ":" + inner + ":" + lower)
+                )
+        );
+
+    assertThat(program.eval("diesel"))
+        .isEqualTo(Result.success("DIESEL:number:6:6:true:diesel"));
+  }
+
+  @Test
+  void provideSuppliesTheEnvironment() {
+    var program = Program.<String, Void, String>access(String::toUpperCase)
+        .provide("diesel");
+
+    assertThat(program.eval())
+        .isEqualTo(Result.success("DIESEL"));
+  }
+
+  @Test
+  void provideDoesNotEvaluateTheProgramWhenCreated() {
+    var calls = new AtomicInteger();
+
+    var program = Program.<String, Void>task(calls::incrementAndGet)
+        .provide("diesel");
+
+    assertThat(calls).hasValue(0);
+
+    program.eval();
+
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void localPreservesTypedFailures() {
+    var program = Program.<String, String, Integer>failure("boom")
+        .<Integer>local(value -> String.valueOf(value));
+
+    assertThat(program.eval(42))
+        .isEqualTo(Result.failure("boom"));
+  }
+
+  @Test
+  void catchAllOutsideLocalRunsWithTheOriginalEnvironment() {
+    var program =
+        Program.<String, Void, Integer>raise(IllegalStateException::new)
+            .<Integer>local(Object::toString)
+            .catchAll(_ -> Program.access(value -> value));
+
+    assertThat(program.eval(42))
+        .isEqualTo(Result.success(42));
+  }
+
+  @Test
+  void localMapperExceptionCanBeCaughtOutsideLocal() {
+    var program = Program.<String, Void, Integer>access(String::length)
+        .<Integer>local(_ -> {
+          throw new IllegalStateException("mapper");
+        })
+        .catchAll(_ -> Program.access(value -> value));
+
+    assertThat(program.eval(42))
+        .isEqualTo(Result.success(42));
+  }
+
+  @Test
+  void finalizerInsideLocalUsesTheTransformedEnvironment() {
+    var seen = new AtomicReference<Integer>();
+
+    var finalizer = Program.<String, Void, Integer>access(String::length)
+        .flatMap(length -> task(() -> seen.set(length)));
+
+    var program = Program.<String, Void, String>success("resource")
+        .ensuring(finalizer)
+        .<Integer>local(value -> "x".repeat(value));
+
+    assertThat(program.eval(6))
+        .isEqualTo(Result.success("resource"));
+
+    assertThat(seen).hasValue(6);
+  }
+
+  @Test
+  void asyncInsideLocalReceivesTheTransformedEnvironment() {
+    var seen = new AtomicReference<Integer>();
+
+    var program = Program.<String, Void, Integer>async((value, callback) -> {
+      seen.set(value.length());
+      callback.complete(Result.success(value.length()));
+    }).local(String::valueOf);
+
+    assertThat(program.eval(123))
+        .isEqualTo(Result.success(3));
+
+    assertThat(seen).hasValue(3);
+  }
+
+  @Test
+  void forkInsideLocalInheritsTheTransformedEnvironment() {
+    var program = Program.<String, Void, Integer>access(String::length)
+        .local(String::valueOf)
+        .fork()
+        .flatMap(Fiber::join);
+
+    assertThat(program.eval(123))
+        .isEqualTo(Result.success(3));
+  }
+
+  @Test
+  void aLongChainOfLocalScopesIsStackSafe() {
+    var program = Program.<Integer, Void, Integer>access(identity());
+
+    for (int i = 0; i < 100_000; i++) {
+      program = program.local(value -> value + 1);
+    }
+
+    assertThat(program.eval(0))
+        .isEqualTo(Result.success(100_000));
+  }
+
+  @Test
+  void localMapperIsEvaluatedWhenTheProgramRuns() {
+    var calls = new AtomicInteger();
+
+    var program = Program.<String, Void, Integer>access(String::length)
+        .<String>local(value -> {
+          calls.incrementAndGet();
+          return value;
+        });
+
+    assertThat(calls).hasValue(0);
+
+    assertThat(program.eval("diesel"))
+        .isEqualTo(Result.success(6));
+
+    assertThat(calls).hasValue(1);
+  }
+
+  @Test
+  void localMapperIsEvaluatedForEveryEvaluation() {
+    var calls = new AtomicInteger();
+
+    var program = Program.<String, Void, Integer>access(String::length)
+        .<String>local(value -> {
+          calls.incrementAndGet();
+          return value;
+        });
+
+    program.eval("diesel");
+    program.eval("diesel");
+
+    assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void localRestoresTheEnvironmentWhenCancelled() throws Exception {
+    var seen = new AtomicReference<Integer>();
+    var started = new CountDownLatch(1);
+
+    var program = Program.<String, Void, Unit>async((_, _) -> started.countDown())
+        .<Integer>local(Object::toString)
+        .onExit(_ -> Program.inspect(seen::set));
+
+    var fiber = program.fork().provide(42).evalOrElseThrow();
+
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+    fiber.cancel().evalOrElseThrow();
+
+    assertThat(seen).hasValue(42);
   }
 
   record Tuple<A, B>(@Nullable A a, @Nullable B b) {}
