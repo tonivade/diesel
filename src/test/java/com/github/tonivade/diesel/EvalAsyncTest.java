@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -153,28 +154,38 @@ class EvalAsyncTest {
   @Test
   void cancellingFromAFinalizerOfAnotherCancelledProgramWaitsForTheEvaluation() throws Exception {
     var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
     var finalized = new AtomicBoolean();
+    // its finalizer only ends when the test releases it
     Program<Void, Void, Unit> evaluated = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> {
-      // slow, so cancel would return first if it didn't wait
-      pause(100);
+      await(release);
       finalized.set(true);
     }));
     var future = evaluated.evalAsync();
     await(started);
     var otherStarted = new CountDownLatch(1);
+    var canceller = new AtomicReference<Thread>();
     var finalizedWhenCancelReturned = new CompletableFuture<Boolean>();
     // the other program is being cancelled when its finalizer runs, but it isn't the evaluation
     Program<Void, Void, Unit> other = ensuring(pipe(task(otherStarted::countDown), _ -> never()), task(() -> {
+      canceller.set(Thread.currentThread());
       future.cancel(true);
       finalizedWhenCancelReturned.complete(finalized.get());
     }));
 
     var fiber = fork(other).evalOrElseThrow();
     await(otherStarted);
-    fiber.cancel().timeout(Delay.ofSeconds(5)).evalOrElseThrow();
+    // in another thread: it waits for the finalizer of the other program, which waits for cancel
+    var otherCancelled = CompletableFuture.runAsync(() -> fiber.cancel().evalOrElseThrow());
+    // released once cancel has returned, which is wrong, or is waiting for the evaluation to stop
+    while (!finalizedWhenCancelReturned.isDone() && !isWaiting(canceller.get())) {
+      Thread.onSpinWait();
+    }
+    release.countDown();
 
     assertThat(finalizedWhenCancelReturned.get(5, TimeUnit.SECONDS)).isTrue();
     assertThat(future.isCancelled()).isTrue();
+    otherCancelled.get(5, TimeUnit.SECONDS);
   }
 
   @Test
@@ -334,13 +345,8 @@ class EvalAsyncTest {
     return getWithin(CompletableFuture.supplyAsync(action));
   }
 
-  private static void pause(long millis) {
-    try {
-      Thread.sleep(millis);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new AssertionError(e);
-    }
+  private static boolean isWaiting(@Nullable Thread thread) {
+    return thread != null && thread.getState() == Thread.State.WAITING;
   }
 
   private static void await(CountDownLatch latch) {

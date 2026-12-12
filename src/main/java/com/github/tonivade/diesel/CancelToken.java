@@ -39,9 +39,11 @@ final class CancelToken {
   // executor that runs the forked program, and submitting a task to an executor makes everything
   // done before visible to the task, so detachFromParent always reads the registration
   private Registration parentRegistration = NOOP;
-  // only to know which program a token belongs to, see isWithin: a child never outlives the
-  // program of its parent, which awaits it, so keeping it doesn't keep anything else alive
-  private final @Nullable CancelToken parent;
+  // only to know which program a token belongs to, see isWithin. Cleared in detachFromParent, so
+  // a fiber kept after its program has finished doesn't keep the tokens of its ancestors alive.
+  // A token is only detached once its program has finished, and a parent finishes after its
+  // forks, so the ancestors of a running program are never cleared
+  private volatile @Nullable CancelToken parent;
 
   private CancelToken(@Nullable CancelToken parent) {
     this.parent = parent;
@@ -89,6 +91,7 @@ final class CancelToken {
    */
   void detachFromParent() {
     parentRegistration.remove();
+    parent = null;
   }
 
   /**
