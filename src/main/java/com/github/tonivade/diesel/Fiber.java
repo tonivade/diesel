@@ -111,16 +111,25 @@ public final class Fiber<E, T> {
       if (!future.isDone()) {
         return success(Optional.empty());
       }
-      try {
-        return success(Optional.of(Outcome.from(future.join())));
-      } catch (CancellationException e) {
-        return success(Optional.of(future.wasCancelled() ? Outcome.canceled() : Outcome.errored(e)));
-      } catch (CompletionException e) {
-        var cause = e.getCause() != null ? e.getCause() : e;
-        Fatal.rethrowIfFatal(cause);
-        return success(Optional.of(Outcome.errored(cause)));
+      var outcome = outcomeOf(future);
+      if (outcome instanceof Outcome.Errored<E, T>(var error)) {
+        Fatal.rethrowIfFatal(error);
       }
+      return success(Optional.of(outcome));
     });
+  }
+
+  // how the program of a completed future ended. A CancellationException is reported as canceled
+  // only if the program was cancelled, not if it threw one itself. A fatal error is reported as
+  // errored too: it's up to the caller to rethrow it
+  static <E, T> Outcome<E, T> outcomeOf(CancelableFuture<Result<E, T>> future) {
+    try {
+      return Outcome.from(future.join());
+    } catch (CancellationException e) {
+      return future.wasCancelled() ? Outcome.canceled() : Outcome.errored(e);
+    } catch (CompletionException e) {
+      return Outcome.errored(e.getCause() != null ? e.getCause() : e);
+    }
   }
 
   /**

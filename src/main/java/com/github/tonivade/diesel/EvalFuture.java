@@ -7,10 +7,12 @@ package com.github.tonivade.diesel;
 import static java.util.Objects.requireNonNull;
 
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /**
  * The future returned by {@link Program#evalAsync}: a {@link Future}, and not the
@@ -26,6 +28,28 @@ final class EvalFuture<E, T> implements Future<Result<E, T>> {
 
   EvalFuture(CancelableFuture<Result<E, T>> future) {
     this.future = requireNonNull(future);
+  }
+
+  /**
+   * Calls the callback with the outcome of the program when it ends, see
+   * {@link Program#evalAsyncOutcome(Object, Executor, Consumer)}.
+   */
+  static <E, T> EvalFuture<E, T> notifying(
+      CancelableFuture<Result<E, T>> future, Consumer<? super Outcome<E, T>> callback) {
+    // registered once the program has been started: if the executor rejected it, the future is
+    // already completed, and the callback runs right away, in the calling thread
+    var _ = future.whenComplete((_, _) -> notify(callback, Fiber.outcomeOf(future)));
+    return new EvalFuture<>(future);
+  }
+
+  private static <E, T> void notify(Consumer<? super Outcome<E, T>> callback, Outcome<E, T> outcome) {
+    try {
+      callback.accept(outcome);
+    } catch (Throwable error) {
+      // otherwise whenComplete would keep it in a future that nobody reads
+      var thread = Thread.currentThread();
+      thread.getUncaughtExceptionHandler().uncaughtException(thread, error);
+    }
   }
 
   @Override

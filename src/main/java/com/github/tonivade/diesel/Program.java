@@ -1262,6 +1262,64 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   }
 
   /**
+   * Evaluates the program asynchronously in the default executor, without state, and calls the
+   * callback with its outcome when it ends.
+   *
+   * <p>See {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(Consumer<? super Outcome<E, T>> callback) {
+    return evalAsyncOutcome(null, callback);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the default executor, with the given state, and
+   * calls the callback with its outcome when it ends.
+   *
+   * <p>See {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
+   * @param state the state used to evaluate the program
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(
+      @Nullable S state, Consumer<? super Outcome<E, T>> callback) {
+    return evalAsyncOutcome(state, Concurrent.DEFAULT_EXECUTOR, callback);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the given executor, with the given state, and calls
+   * the callback with its outcome when it ends, so the caller doesn't need to block a thread
+   * waiting for it.
+   *
+   * <p>The program runs, and the returned future behaves, like with
+   * {@link #evalAsync(Object, Executor)}. The {@link Outcome} tells how the program ended: with a
+   * value, a typed failure, an exception, or cancelled. A {@link CancellationException} thrown by
+   * the program is an exception, not a cancellation. An executor that refuses to run the program
+   * ends it with the exception it throws, and so does a fatal error, like a
+   * {@link StackOverflowError}, which is also thrown in the thread where it happened.
+   *
+   * <p>The callback is called once, when the program has ended and the programs it forked have
+   * stopped and run their finalizers. It's called in the thread of the executor where the program
+   * ended, so it must not block it for long. If the executor refuses to run the program, it's
+   * called right away, in the calling thread, before this method returns. An exception thrown by
+   * the callback doesn't change the outcome: it's passed to the uncaught exception handler of the
+   * thread.
+   *
+   * @param state the state used to evaluate the program
+   * @param executor the executor used to run the program
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(
+      @Nullable S state, Executor executor, Consumer<? super Outcome<E, T>> callback) {
+    requireNonNull(callback);
+    return EvalFuture.notifying(Interpreter.runAsync(this, state, executor), callback);
+  }
+
+  /**
    * Maps the program to a new program using the provided mapper function.
    *
    * @param mapper the function used to map the program
