@@ -4,6 +4,9 @@
  */
 package com.github.tonivade.diesel;
 
+import static com.github.tonivade.diesel.Combine.ensuring;
+import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Concurrent.fork;
 import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
 import static com.github.tonivade.diesel.Program.success;
@@ -13,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -20,8 +24,10 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -179,6 +185,58 @@ class EvalAsyncTest {
         .isEqualTo(Result.unit());
     assertThat(executed.get())
         .isNotSameAs(caller);
+  }
+
+  @Test
+  void unlikeEvalItCancelsTheForksStillRunningWhenTheProgramFinishes() {
+    var evalStopped = runLeavingAForkRunning(Program::evalOrElseThrow);
+    var evalAsyncStopped = runLeavingAForkRunning(program -> program.evalAsync().join().getOrElseThrow());
+
+    // with eval the fork has no parent, so it keeps running after the program finishes
+    assertThat(evalStopped).isFalse();
+    assertThat(evalAsyncStopped).isTrue();
+  }
+
+  @Test
+  void anEvaluationStartedByAProgramIsNotCancelledWithIt() throws Exception {
+    var started = new CountDownLatch(1);
+    var stored = new CountDownLatch(1);
+    var finalized = new CountDownLatch(1);
+    var evaluation = new AtomicReference<CompletableFuture<Result<Void, Unit>>>();
+    Program<Void, Void, Unit> evaluated = ensuring(pipe(task(started::countDown), _ -> never()), task(finalized::countDown));
+    Program<Void, Void, Unit> caller = pipe(
+        task(() -> evaluation.set(evaluated.evalAsync())),
+        _ -> task(stored::countDown),
+        _ -> never());
+
+    var fiber = fork(caller).evalOrElseThrow();
+    await(started);
+    await(stored);
+    fiber.cancel().evalOrElseThrow();
+
+    // the caller has stopped, but the evaluation it started keeps running
+    var future = requireNonNull(evaluation.get());
+    assertThat(future).isNotDone();
+    assertThat(finalized.getCount()).isOne();
+
+    future.cancel(true);
+
+    assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
+    assertThat(finalized.await(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  // runs a program that forks a child and finishes while the child is still running, and returns
+  // whether the child had been stopped when the evaluation returned
+  private static boolean runLeavingAForkRunning(Function<Program<Void, Void, Fiber<Void, Unit>>, Fiber<Void, Unit>> evaluation) {
+    var started = new CountDownLatch(1);
+    var stopped = new AtomicBoolean();
+    Program<Void, Void, Unit> child = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> stopped.set(true)));
+    Program<Void, Void, Fiber<Void, Unit>> program = pipe(fork(child), fiber -> pipe(task(() -> await(started)), _ -> success(fiber)));
+
+    var fiber = evaluation.apply(program);
+    var result = stopped.get();
+    fiber.cancel().evalOrElseThrow();
+    return result;
   }
 
   private static void await(CountDownLatch latch) {
