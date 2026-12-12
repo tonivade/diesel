@@ -22,10 +22,13 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Optional;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1186,6 +1189,144 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    */
   default Result<E, T> eval(@Nullable S state) {
     return Interpreter.run(this, state, CancelToken.current());
+  }
+
+  /**
+   * Evaluates the program asynchronously in the default executor, without state, and returns a
+   * future of its result.
+   *
+   * <p>See {@link #evalAsync(Object, Executor)} for how the future completes, how the program is
+   * cancelled, and what happens with the programs it forks.
+   *
+   * @return a future of the result of the program
+   */
+  default Future<Result<E, T>> evalAsync() {
+    return evalAsync(null);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the default executor, with the given state, and
+   * returns a future of its result.
+   *
+   * <p>See {@link #evalAsync(Object, Executor)} for how the future completes, how the program is
+   * cancelled, and what happens with the programs it forks.
+   *
+   * @param state the state used to evaluate the program
+   * @return a future of the result of the program
+   */
+  default Future<Result<E, T>> evalAsync(@Nullable S state) {
+    return evalAsync(state, Concurrent.DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the given executor, with the given state, and returns
+   * a future of its result.
+   *
+   * <p>A typed failure is a result like any other: {@link Future#get()} returns it, as a failed
+   * {@link Result}. An exception thrown by the program, even a {@link CancellationException}, is
+   * thrown by {@code get} inside an {@link ExecutionException}, and so is the exception of an
+   * executor that refuses to run the program, like a
+   * {@link java.util.concurrent.RejectedExecutionException}. If the program was cancelled,
+   * {@code get} throws a {@link CancellationException}.
+   *
+   * <p>The program runs like a forked program with no parent: it isn't linked to the program that
+   * calls this method, if any, so cancelling that program doesn't cancel this evaluation. And it
+   * owns the programs it forks: when it finishes, for any reason, the ones still running are
+   * cancelled, and the future completes only once they have stopped and run their finalizers.
+   * That's unlike {@link #eval(Object)}, whose forks have no parent and keep running after it
+   * returns.
+   *
+   * <p>To be notified when the program ends, instead of waiting for it, see
+   * {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
+   * <p>{@link Future#cancel(boolean) cancel} cancels the program and waits until it has stopped
+   * and run its finalizers, so when it returns, the future is done. The cancellation is
+   * cooperative: the program stops at its next step, so a blocking call that is running finishes
+   * first, and the wait can't be interrupted. {@code cancel} returns {@code false} if the program
+   * had already ended, or if it ended before it observed the cancellation; then the future keeps
+   * its result. If it's called several times while the program is running, every call returns
+   * {@code true}. The argument {@code mayInterruptIfRunning} is ignored: use
+   * {@link #interruptibleTask} for a blocking task that must be interrupted.
+   *
+   * <p>There is one exception to the wait: if {@code cancel} is called from the program itself,
+   * like from one of its forks or finalizers, it returns {@code true} without waiting, because the
+   * program can't stop until the caller does. Then the future can still be running when it
+   * returns. Called from another program, even one that is being cancelled, it waits.
+   *
+   * <p>{@link Future#get(long, java.util.concurrent.TimeUnit) get} with a timeout stops waiting,
+   * not the program: it keeps running. To limit how long the program runs, use
+   * {@link #timeout(Delay)} instead.
+   *
+   * @param state the state used to evaluate the program
+   * @param executor the executor used to run the program
+   * @return a future of the result of the program
+   */
+  default Future<Result<E, T>> evalAsync(@Nullable S state, Executor executor) {
+    return new EvalFuture<>(Interpreter.runAsync(this, state, executor));
+  }
+
+  /**
+   * Evaluates the program asynchronously in the default executor, without state, and calls the
+   * callback with its outcome when it ends.
+   *
+   * <p>See {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(Consumer<? super Outcome<E, T>> callback) {
+    return evalAsyncOutcome(null, callback);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the default executor, with the given state, and
+   * calls the callback with its outcome when it ends.
+   *
+   * <p>See {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
+   * @param state the state used to evaluate the program
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(
+      @Nullable S state, Consumer<? super Outcome<E, T>> callback) {
+    return evalAsyncOutcome(state, Concurrent.DEFAULT_EXECUTOR, callback);
+  }
+
+  /**
+   * Evaluates the program asynchronously in the given executor, with the given state, and calls
+   * the callback with its outcome when it ends, so the caller doesn't need to block a thread
+   * waiting for it.
+   *
+   * <p>The program runs, and the returned future behaves, like with
+   * {@link #evalAsync(Object, Executor)}. The {@link Outcome} tells how the program ended: with a
+   * value, a typed failure, an exception, or cancelled. A {@link CancellationException} thrown by
+   * the program is an exception, not a cancellation. An executor that refuses to run the program
+   * ends it with the exception it throws, and so does a fatal error, like a
+   * {@link StackOverflowError}, which is also thrown in the thread where it happened.
+   *
+   * <p>The callback is called once, when the program has ended and the programs it forked have
+   * stopped and run their finalizers. It's called in the thread of the executor where the program
+   * ended, so it must not block it for long, with two exceptions where it runs in another thread,
+   * before the call that ends the program returns: if the executor refuses to run the program, in
+   * the thread that calls this method; and if the program is cancelled before it starts, in the
+   * thread that cancels it. An exception thrown by the callback doesn't change the outcome: it's
+   * passed to the uncaught exception handler of the thread.
+   *
+   * <p>The returned future doesn't wait for the callback: {@link Future#get() get} and
+   * {@link Future#cancel(boolean) cancel} can return while the callback is still running, or
+   * before it has been called, so they can't be used to know that it has finished.
+   *
+   * @param state the state used to evaluate the program
+   * @param executor the executor used to run the program
+   * @param callback the callback that receives the outcome of the program
+   * @return a future of the result of the program, to wait for it or cancel it
+   */
+  default Future<Result<E, T>> evalAsyncOutcome(
+      @Nullable S state, Executor executor, Consumer<? super Outcome<E, T>> callback) {
+    requireNonNull(callback);
+    return new EvalFuture<>(Interpreter.runAsync(
+        this, state, executor, future -> EvalFuture.notifyOnComplete(future, callback)));
   }
 
   /**

@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -48,9 +49,35 @@ import org.jspecify.annotations.Nullable;
 
 final class Interpreter {
 
+  /**
+   * Starts a program on the executor and returns the future of its result, see {@link #runForked}.
+   *
+   * <p>The program gets a root token, not tracked by any parent: it isn't linked to the caller, so
+   * cancelling the program that calls it, if any, doesn't cancel it. Only its future does.
+   */
+  static <S, E, T> CancelableFuture<Result<E, T>> runAsync(
+      Program<S, E, T> program, @Nullable S state, Executor executor) {
+    return runAsync(program, state, executor, _ -> {});
+  }
+
+  /**
+   * Like {@link #runAsync(Program, Object, Executor)}, but calls {@code beforeStart} with the
+   * future before the program is started, when it can't have completed yet, so a callback
+   * registered there always runs where the program ends, and is called even if the program throws
+   * a fatal error in the calling thread, like with an executor that runs it right away.
+   */
+  static <S, E, T> CancelableFuture<Result<E, T>> runAsync(
+      Program<S, E, T> program, @Nullable S state, Executor executor,
+      Consumer<? super CancelableFuture<Result<E, T>>> beforeStart) {
+    var token = CancelToken.newRoot();
+    var future = new CancelableFuture<Result<E, T>>(token);
+    beforeStart.accept(future);
+    return start(state, program, executor, token, future);
+  }
+
   @SuppressWarnings({ "unchecked", "rawtypes" })
-  static <S, E, T> Result<E, T> run(Program<S, E, T> self, @Nullable S state, CancelToken token) {
-    Program<S, ?, ?> current = self;
+  static <S, E, T> Result<E, T> run(Program<S, E, T> program, @Nullable S state, CancelToken token) {
+    Program<S, ?, ?> current = program;
     Deque<Frame<S>> stack = new ArrayDeque<>();
     Deque<Region> regions = new ArrayDeque<>();
 
@@ -403,6 +430,12 @@ final class Interpreter {
     var token = parent.newChild();
     var future = new CancelableFuture<Result<E, T>>(token);
     parent.trackFork(future);
+    return start(state, program, executor, token, future);
+  }
+
+  private static <S, E, T> CancelableFuture<Result<E, T>> start(
+      @Nullable S state, Program<S, E, T> program, Executor executor,
+      CancelToken token, CancelableFuture<Result<E, T>> future) {
     try {
       executor.execute(() -> runForked(state, token, program, future));
     } catch (Throwable e) {
