@@ -137,6 +137,47 @@ class EvalAsyncTest {
   }
 
   @Test
+  void aFinalizerCanCancelItsOwnEvaluationWithoutWaitingForItself() throws Exception {
+    var evaluation = new CompletableFuture<Future<Result<Void, Unit>>>();
+    var cancelled = new CompletableFuture<Boolean>();
+    Program<Void, Void, Unit> program = ensuring(
+        task(() -> {}),
+        task(() -> cancelled.complete(evaluation.join().cancel(true))));
+
+    var future = program.evalAsync();
+    evaluation.complete(future);
+
+    assertThat(cancelled.get(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void cancellingFromAFinalizerOfAnotherCancelledProgramWaitsForTheEvaluation() throws Exception {
+    var started = new CountDownLatch(1);
+    var finalized = new AtomicBoolean();
+    Program<Void, Void, Unit> evaluated = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> {
+      // slow, so cancel would return first if it didn't wait
+      pause(100);
+      finalized.set(true);
+    }));
+    var future = evaluated.evalAsync();
+    await(started);
+    var otherStarted = new CountDownLatch(1);
+    var finalizedWhenCancelReturned = new CompletableFuture<Boolean>();
+    // the other program is being cancelled when its finalizer runs, but it isn't the evaluation
+    Program<Void, Void, Unit> other = ensuring(pipe(task(otherStarted::countDown), _ -> never()), task(() -> {
+      future.cancel(true);
+      finalizedWhenCancelReturned.complete(finalized.get());
+    }));
+
+    var fiber = fork(other).evalOrElseThrow();
+    await(otherStarted);
+    fiber.cancel().timeout(Delay.ofSeconds(5)).evalOrElseThrow();
+
+    assertThat(finalizedWhenCancelReturned.get(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(future.isCancelled()).isTrue();
+  }
+
+  @Test
   void aForkCanCancelTheEvaluationOfItsParentWithoutWaitingForItself() throws Exception {
     var evaluation = new CompletableFuture<Future<Result<Void, Unit>>>();
     var cancelled = new CompletableFuture<Boolean>();
@@ -291,6 +332,15 @@ class EvalAsyncTest {
 
   private static <T> T within(Supplier<T> action) {
     return getWithin(CompletableFuture.supplyAsync(action));
+  }
+
+  private static void pause(long millis) {
+    try {
+      Thread.sleep(millis);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   private static void await(CountDownLatch latch) {

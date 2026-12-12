@@ -41,6 +41,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -56,8 +57,21 @@ final class Interpreter {
    */
   static <S, E, T> CancelableFuture<Result<E, T>> runAsync(
       Program<S, E, T> program, @Nullable S state, Executor executor) {
+    return runAsync(program, state, executor, _ -> {});
+  }
+
+  /**
+   * Like {@link #runAsync(Program, Object, Executor)}, but calls {@code beforeStart} with the
+   * future before the program is started, when it can't have completed yet, so a callback
+   * registered there always runs where the program ends, and is called even if the program throws
+   * a fatal error in the calling thread, like with an executor that runs it right away.
+   */
+  static <S, E, T> CancelableFuture<Result<E, T>> runAsync(
+      Program<S, E, T> program, @Nullable S state, Executor executor,
+      Consumer<? super CancelableFuture<Result<E, T>>> beforeStart) {
     var token = CancelToken.newRoot();
     var future = new CancelableFuture<Result<E, T>>(token);
+    beforeStart.accept(future);
     return start(state, program, executor, token, future);
   }
 

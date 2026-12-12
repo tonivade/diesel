@@ -10,6 +10,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Cooperative cancellation signal shared by a running program and the programs it forks.
@@ -27,7 +28,7 @@ final class CancelToken {
   /**
    * Root token that is never cancelled, used by programs evaluated outside of a fork.
    */
-  static final CancelToken NONE = new CancelToken();
+  static final CancelToken NONE = new CancelToken(null);
 
   private static final Registration NOOP = () -> {};
 
@@ -38,14 +39,19 @@ final class CancelToken {
   // executor that runs the forked program, and submitting a task to an executor makes everything
   // done before visible to the task, so detachFromParent always reads the registration
   private Registration parentRegistration = NOOP;
+  // only to know which program a token belongs to, see isWithin: a child never outlives the
+  // program of its parent, which awaits it, so keeping it doesn't keep anything else alive
+  private final @Nullable CancelToken parent;
 
-  private CancelToken() {}
+  private CancelToken(@Nullable CancelToken parent) {
+    this.parent = parent;
+  }
 
   /**
    * Creates a token that isn't a child of any other, cancelled only when it's cancelled itself.
    */
   static CancelToken newRoot() {
-    return new CancelToken();
+    return new CancelToken(null);
   }
 
   static CancelToken current() {
@@ -60,9 +66,22 @@ final class CancelToken {
    * Creates a token that is cancelled when this one is cancelled.
    */
   CancelToken newChild() {
-    var child = new CancelToken();
+    var child = new CancelToken(this);
     child.parentRegistration = onCancel(child::cancel);
     return child;
+  }
+
+  /**
+   * Whether this token is the given one or descends from it, that is, whether the program using it
+   * is the program using the other one or one of the programs it has forked.
+   */
+  boolean isWithin(CancelToken other) {
+    for (@Nullable CancelToken token = this; token != null; token = token.parent) {
+      if (token == other) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

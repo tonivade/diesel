@@ -1249,8 +1249,9 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * {@link #interruptibleTask} for a blocking task that must be interrupted.
    *
    * <p>There is one exception to the wait: if {@code cancel} is called from the program itself,
-   * like from one of its forks, it returns {@code true} without waiting, because the program can't
-   * stop until the caller does. Then the future can still be running when it returns.
+   * like from one of its forks or finalizers, it returns {@code true} without waiting, because the
+   * program can't stop until the caller does. Then the future can still be running when it
+   * returns. Called from another program, even one that is being cancelled, it waits.
    *
    * <p>{@link Future#get(long, java.util.concurrent.TimeUnit) get} with a timeout stops waiting,
    * not the program: it keeps running. To limit how long the program runs, use
@@ -1324,7 +1325,8 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
   default Future<Result<E, T>> evalAsyncOutcome(
       @Nullable S state, Executor executor, Consumer<? super Outcome<E, T>> callback) {
     requireNonNull(callback);
-    return EvalFuture.notifying(Interpreter.runAsync(this, state, executor), callback);
+    return new EvalFuture<>(Interpreter.runAsync(
+        this, state, executor, future -> EvalFuture.notifyOnComplete(future, callback)));
   }
 
   /**

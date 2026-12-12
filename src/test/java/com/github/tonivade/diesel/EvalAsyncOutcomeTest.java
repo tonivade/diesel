@@ -11,6 +11,7 @@ import static com.github.tonivade.diesel.Program.never;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -110,13 +111,38 @@ class EvalAsyncOutcomeTest {
   }
 
   @Test
-  void isCalledInTheThreadOfTheExecutor() {
-    var caller = Thread.currentThread();
-    var thread = new CompletableFuture<Thread>();
+  void isCalledInTheThreadOfTheExecutorEvenIfTheProgramEndsBeforeEvalAsyncOutcomeReturns() {
+    var executorThread = new AtomicReference<Thread>();
+    // runs the program in its own thread, and only returns once it has ended
+    Executor joining = command -> {
+      var thread = Thread.ofPlatform().start(command);
+      executorThread.set(thread);
+      try {
+        thread.join();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new AssertionError(e);
+      }
+    };
+    var thread = new AtomicReference<Thread>();
 
-    success(42).evalAsyncOutcome(_ -> thread.complete(Thread.currentThread()));
+    success(42).evalAsyncOutcome(null, joining, _ -> thread.set(Thread.currentThread()));
 
-    assertThat(get(thread)).isNotSameAs(caller);
+    // the callback was registered before the program started, not after it had ended
+    assertThat(thread.get()).isNotNull().isSameAs(executorThread.get());
+  }
+
+  @Test
+  void aFatalErrorWithAnExecutorThatRunsTheProgramRightAwayIsReceivedAndThrown() {
+    var outcome = new AtomicReference<Outcome<Void, Unit>>();
+
+    assertThatThrownBy(() -> Program.<Void, Void>task(() -> {
+      throw new StackOverflowError("fatal");
+    }).evalAsyncOutcome(null, Runnable::run, outcome::set))
+        .isInstanceOf(StackOverflowError.class);
+
+    assertThat(outcome.get()).isInstanceOfSatisfying(Outcome.Errored.class,
+        errored -> assertThat(errored.exception()).isInstanceOf(StackOverflowError.class));
   }
 
   @Test

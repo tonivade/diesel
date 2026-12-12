@@ -69,6 +69,13 @@ final class CancelableFuture<T> extends CompletableFuture<T> {
     return cancelled;
   }
 
+  /**
+   * Whether the current thread runs this program or one of the programs it has forked.
+   */
+  boolean isRunningInCurrentThread() {
+    return CancelToken.current().isWithin(token);
+  }
+
   @Override
   public boolean cancel(boolean mayInterruptIfRunning) {
     if (isDone()) {
