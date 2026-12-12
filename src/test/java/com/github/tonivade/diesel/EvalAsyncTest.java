@@ -17,17 +17,17 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -60,6 +60,26 @@ class EvalAsyncTest {
     assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS))
         .isInstanceOf(ExecutionException.class)
         .hasCauseInstanceOf(IllegalStateException.class);
+    assertThat(future.isCancelled()).isFalse();
+  }
+
+  @Test
+  void aCancellationExceptionThrownByTheProgramIsNotACancellation() {
+    var program = Program.<Void, Void, Integer>raise(CancellationException::new);
+
+    var future = program.evalAsync();
+
+    assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS))
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(CancellationException.class);
+    assertThat(future.isCancelled()).isFalse();
+  }
+
+  @Test
+  void theFutureCannotBeCompletedFromOutside() {
+    var future = success(42).evalAsync();
+
+    assertThat(future).isNotInstanceOf(CompletableFuture.class);
   }
 
   @Test
@@ -88,38 +108,60 @@ class EvalAsyncTest {
     var program = task(executed::incrementAndGet);
     var future = program.evalAsync(null, executor);
 
-    assertThat(future.cancel(true)).isTrue();
-    assertThat(future).isCancelled();
+    assertThat(cancel(future)).isTrue();
+    assertThat(future.isCancelled()).isTrue();
 
     // Run the queued task after cancellation: it must not execute the program.
     requireNonNull(queued.get()).run();
 
     assertThat(executed).hasValue(0);
-    assertThat(future).isCancelled();
+    assertThat(future.isCancelled()).isTrue();
   }
 
   @Test
-  void cancellationStopsTheProgramAndRunsItsFinalizer() throws Exception {
+  void cancelStopsTheProgramAndWaitsForItsFinalizer() {
     var started = new CountDownLatch(1);
-    var finalized = new CountDownLatch(1);
-    var executor = Executors.newSingleThreadExecutor();
+    var finalized = new AtomicBoolean();
+    Program<Void, Void, Unit> program = ensuring(pipe(task(started::countDown), _ -> never()), task(() -> finalized.set(true)));
 
-    try {
-      Program<Void, Void, Unit> program = ensuring(pipe(task(started::countDown), _ -> never()), task(finalized::countDown));
+    var future = program.evalAsync();
+    await(started);
 
-      var future = program.evalAsync(null, executor);
+    assertThat(cancel(future)).isTrue();
 
-      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+    // cancel only returns once the program has stopped, as the contract of Future requires
+    assertThat(finalized).isTrue();
+    assertThat(future.isDone()).isTrue();
+    assertThat(future.isCancelled()).isTrue();
+    assertThatThrownBy(future::get).isInstanceOf(CancellationException.class);
+  }
 
-      assertThat(future.cancel(true)).isTrue();
+  @Test
+  void aForkCanCancelTheEvaluationOfItsParentWithoutWaitingForItself() throws Exception {
+    var evaluation = new CompletableFuture<Future<Result<Void, Unit>>>();
+    var cancelled = new CompletableFuture<Boolean>();
+    // the fork aborts the whole evaluation: if cancel waited for the program, it would wait for
+    // the fork itself, forever
+    Program<Void, Void, Unit> worker = task(() -> cancelled.complete(evaluation.join().cancel(true)));
+    Program<Void, Void, Unit> program = pipe(fork(worker), _ -> never());
 
-      assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS))
-          .isInstanceOf(CancellationException.class);
+    var future = program.evalAsync();
+    evaluation.complete(future);
 
-      assertThat(finalized.await(5, TimeUnit.SECONDS)).isTrue();
-    } finally {
-      executor.shutdownNow();
-    }
+    assertThat(cancelled.get(5, TimeUnit.SECONDS)).isTrue();
+    assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
+    assertThat(future.isCancelled()).isTrue();
+  }
+
+  @Test
+  void cancellingAProgramThatHasEndedReturnsFalseAndKeepsItsResult() throws Exception {
+    var future = success(42).evalAsync();
+    future.get(5, TimeUnit.SECONDS);
+
+    assertThat(cancel(future)).isFalse();
+
+    assertThat(future.isCancelled()).isFalse();
+    assertThat(future.get()).isEqualTo(Result.success(42));
   }
 
   @Test
@@ -150,11 +192,10 @@ class EvalAsyncTest {
     var future = success(42).evalAsync(null, rejecting);
 
     assertThat(future.isDone()).isTrue();
-    assertThat(future.isCompletedExceptionally()).isTrue();
     assertThat(future.isCancelled()).isFalse();
-    assertThatThrownBy(future::join)
-      .isInstanceOf(CompletionException.class)
-      .cause().isInstanceOf(RejectedExecutionException.class);
+    assertThatThrownBy(future::get)
+        .isInstanceOf(ExecutionException.class)
+        .hasCauseInstanceOf(RejectedExecutionException.class);
   }
 
   @Test
@@ -185,7 +226,7 @@ class EvalAsyncTest {
   @Test
   void unlikeEvalItCancelsTheForksStillRunningWhenTheProgramFinishes() {
     var evalStopped = runLeavingAForkRunning(Program::evalOrElseThrow);
-    var evalAsyncStopped = runLeavingAForkRunning(program -> program.evalAsync().orTimeout(5, TimeUnit.SECONDS).join().getOrElseThrow());
+    var evalAsyncStopped = runLeavingAForkRunning(program -> getWithin(program.evalAsync()).getOrElseThrow());
 
     // with eval the fork has no parent, so it keeps running after the program finishes
     assertThat(evalStopped).isFalse();
@@ -197,7 +238,7 @@ class EvalAsyncTest {
     var started = new CountDownLatch(1);
     var stored = new CountDownLatch(1);
     var finalized = new CountDownLatch(1);
-    var evaluation = new AtomicReference<CompletableFuture<Result<Void, Unit>>>();
+    var evaluation = new AtomicReference<Future<Result<Void, Unit>>>();
     Program<Void, Void, Unit> evaluated = ensuring(pipe(task(started::countDown), _ -> never()), task(finalized::countDown));
     Program<Void, Void, Unit> caller = pipe(
         task(() -> evaluation.set(evaluated.evalAsync())),
@@ -211,13 +252,13 @@ class EvalAsyncTest {
 
     // the caller has stopped, but the evaluation it started keeps running
     var future = requireNonNull(evaluation.get());
-    assertThat(future).isNotDone();
+    assertThat(future.isDone()).isFalse();
     assertThat(finalized.getCount()).isOne();
 
-    future.cancel(true);
+    assertThat(cancel(future)).isTrue();
 
-    assertThatThrownBy(() -> future.get(5, TimeUnit.SECONDS)).isInstanceOf(CancellationException.class);
-    assertThat(finalized.await(5, TimeUnit.SECONDS)).isTrue();
+    assertThat(finalized.getCount()).isZero();
+    assertThatThrownBy(future::get).isInstanceOf(CancellationException.class);
   }
 
   // runs a program that forks a child and finishes while the child is still running, and returns
@@ -232,6 +273,24 @@ class EvalAsyncTest {
     var result = stopped.get();
     fiber.cancel().timeout(Delay.ofSeconds(5)).evalOrElseThrow();
     return result;
+  }
+
+  private static <T> T getWithin(Future<T> future) {
+    try {
+      return future.get(5, TimeUnit.SECONDS);
+    } catch (Exception e) {
+      throw new AssertionError(e);
+    }
+  }
+
+  // cancel waits for the program and can't be interrupted: it runs in another thread, so a test
+  // that hangs fails instead of blocking the build
+  private static boolean cancel(Future<?> future) {
+    return within(() -> future.cancel(true));
+  }
+
+  private static <T> T within(Supplier<T> action) {
+    return getWithin(CompletableFuture.supplyAsync(action));
   }
 
   private static void await(CountDownLatch latch) {

@@ -54,7 +54,7 @@ final class Interpreter {
    * <p>The program gets a root token, not tracked by any parent: it isn't linked to the caller, so
    * cancelling the program that calls it, if any, doesn't cancel it. Only its future does.
    */
-  static <S, E, T> CompletableFuture<Result<E, T>> runAsync(
+  static <S, E, T> CancelableFuture<Result<E, T>> runAsync(
       Program<S, E, T> program, @Nullable S state, Executor executor) {
     var token = CancelToken.newRoot();
     var future = new CancelableFuture<Result<E, T>>(token);
