@@ -1236,6 +1236,9 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    * That's unlike {@link #eval(Object)}, whose forks have no parent and keep running after it
    * returns.
    *
+   * <p>To be notified when the program ends, instead of waiting for it, see
+   * {@link #evalAsyncOutcome(Object, Executor, Consumer)}.
+   *
    * <p>{@link Future#cancel(boolean) cancel} cancels the program and waits until it has stopped
    * and run its finalizers, so when it returns, the future is done. The cancellation is
    * cooperative: the program stops at its next step, so a blocking call that is running finishes
@@ -1303,10 +1306,15 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T> {
    *
    * <p>The callback is called once, when the program has ended and the programs it forked have
    * stopped and run their finalizers. It's called in the thread of the executor where the program
-   * ended, so it must not block it for long. If the executor refuses to run the program, it's
-   * called right away, in the calling thread, before this method returns. An exception thrown by
-   * the callback doesn't change the outcome: it's passed to the uncaught exception handler of the
-   * thread.
+   * ended, so it must not block it for long, with two exceptions where it runs in another thread,
+   * before the call that ends the program returns: if the executor refuses to run the program, in
+   * the thread that calls this method; and if the program is cancelled before it starts, in the
+   * thread that cancels it. An exception thrown by the callback doesn't change the outcome: it's
+   * passed to the uncaught exception handler of the thread.
+   *
+   * <p>The returned future doesn't wait for the callback: {@link Future#get() get} and
+   * {@link Future#cancel(boolean) cancel} can return while the callback is still running, or
+   * before it has been called, so they can't be used to know that it has finished.
    *
    * @param state the state used to evaluate the program
    * @param executor the executor used to run the program
