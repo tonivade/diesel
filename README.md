@@ -775,11 +775,11 @@ exists.evalOrElseThrow(); // true, only 5 elements are evaluated
   mutable accumulator create it inside the evaluation, like `toList()` does:
   `Program.suspend(() -> source.foldLeft(new ArrayList<>(), ...))`.
 - **`fromStream` never closes the stream.** If it holds a resource, acquire it with
-  `Program.bracket`:
+  `Combine.bracket`:
 
 ```java
 Program<Void, String, String> readFile(String file) {
-  return Program.bracket(
+  return Combine.bracket(
       Program.supply(() -> newBufferedReader(file)),
       reader -> Source.<Void, String, String>fromStream(reader::lines)
           .foldLeft("", (a, b) -> a + '\n' + b));
