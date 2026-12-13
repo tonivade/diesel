@@ -297,13 +297,17 @@ A validator selects a property, checks it with a predicate, and provides an erro
 ```java
 record User(Integer id, String name) {}
 
-var validation = validate(
+var user = new User(null, null);
+
+var validation = Program.validate(
     user,
-    Validator.of(User::id, id -> id != null, "Id must not be null"),
-    Validator.of(User::name,
+    Validator.ofField(User::id, id -> id != null, "Id must not be null"),
+    Validator.ofField(User::name,
         name -> name != null && !name.isBlank(),
         "Name must not be blank")
 );
+
+validation.eval(); // Failure[error=[Id must not be null, Name must not be blank]]
 ```
 
 When all validators pass, validation succeeds with the original value. When checks fail, their errors are accumulated in the invalid validation result instead of stopping at the first invalid field. You can then convert or compose that result as a `Program`.
@@ -418,9 +422,8 @@ Diesel provides primitives for coordinating programs that share state or wait fo
 Create a reference inside a program with `Ref.make(initialValue)` when each evaluation must get independent state, or use `Ref.of(initialValue)` to create one immediately:
 
 ```java
-Program<Void, Void, Integer> counter = Ref.<Void, Void, Integer>make(0)
-    .flatMap(ref -> Program.task(() -> ref.update(n -> n + 1))
-        .andThen(ref.get()));
+var counter = Ref.<Void, Void, Integer>make(0)
+    .flatMap(ref -> Combine.pipe(ref.update(n -> n + 1), _ -> ref.get()));
 
 counter.evalOrElseThrow(); // 1
 ```
@@ -442,12 +445,18 @@ Updates are atomic. Functions passed to `update`, `updateAndGet`, `getAndUpdate`
 `Deferred<A>` starts empty and can be completed once. Programs calling `get()` wait for the value; completing it wakes all current waiters. A later completion returns `false` and leaves the original value unchanged.
 
 ```java
-Program<Void, Void, String> exchange = Deferred.<String>make()
-    .flatMap(deferred ->
-        deferred.get().fork()
-            .flatMap(waiter ->
-                deferred.complete("ready")
-                    .andThen(Program.join(waiter))));
+var exchange = Combine.pipe(
+    Deferred.<Void, Void, String>make(),
+    deferred -> Combine.pipe(
+        Concurrent.fork(deferred.get()),
+        waiter -> Combine.pipe(
+            deferred.complete("ready"),
+            _ -> waiter.join()
+        )
+    )
+);
+
+exchange.evalOrElseThrow(); // "ready"
 ```
 
 The main operations are:
@@ -565,7 +574,7 @@ Cancellation is cooperative and integrated with the interpreter. A cancelled pro
 Use `bracket` when a resource must be acquired and reliably released. Use `bracketCase` when the release action also needs the final `Outcome` (for example, to commit on success and roll back otherwise):
 
 ```java
-var program = Program.bracket(
+var program = Combine.bracket(
     acquireConnection(),
     connection -> useConnection(connection),
     connection -> releaseConnection(connection)
@@ -618,7 +627,7 @@ var measured = computeReport().timed();
 - **`retry(n, delay)`** waits for the given `Delay` between retries; `retry(schedule)` takes a [`Schedule`](#schedules-and-time) instead.
 - **`repeat(n)`** repeats after successful completion the configured number of additional times. `repeat(n, delay)` waits for the given `Delay` between repetitions, and `repeat(schedule)` takes a `Schedule`.
 - **`timed()`** returns the program's result together with elapsed-time information.
-- **`memoize()`** creates a program that caches its first evaluated success or typed failure for subsequent evaluations.
+- **`memoized()`** creates a program that caches its first evaluated success or typed failure for subsequent evaluations.
 
 Retries and repetition re-evaluate the underlying program, so effects in that program can happen more than once.
 
