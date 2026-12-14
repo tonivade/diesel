@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.stream.IntStream;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -120,8 +121,14 @@ class ParTraverseNTest {
       }
       return pipe(
           task(() -> started.add(i)),
-          _ -> task(secondStarted::countDown),
-          _ -> ensuring(Program.<Void, String, Integer>never(), task(() -> cancelled.add(i))));
+          _ -> ensuring(
+              pipe(
+                  task(secondStarted::countDown),
+                  _ -> Program.<Void, String, Integer>never()
+              ),
+              task(() -> cancelled.add(i))
+          )
+      );
     }, List.of(1, 2, 3, 4, 5));
 
     assertThatThrownBy(program::eval)
