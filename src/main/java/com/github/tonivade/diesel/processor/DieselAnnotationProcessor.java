@@ -2,11 +2,15 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.processor;
 
 import static java.util.function.Predicate.not;
 import static java.util.stream.Collectors.joining;
 
+import com.github.tonivade.diesel.Diesel;
+import com.github.tonivade.diesel.Program;
+import com.github.tonivade.diesel.Result;
+import com.github.tonivade.diesel.Unit;
 import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;

@@ -2,7 +2,7 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.processor;
 
 import static com.google.common.truth.Truth.assert_;
 import static com.google.testing.compile.JavaFileObjects.forSourceLines;
@@ -39,7 +39,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -86,7 +86,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.Throwable;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console> Program<S, Throwable, String> readLine() {
@@ -133,7 +133,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.Throwable;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console> Program<S, Throwable, Unit> writeLine(String line) {
@@ -176,7 +176,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({
             "unchecked",
@@ -262,7 +262,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -308,7 +308,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -359,7 +359,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -404,7 +404,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -449,7 +449,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -494,7 +494,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleApi {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E> Program<S, E, String> readLine() {
@@ -539,7 +539,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StateDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends State, E> Program<S, E, Integer> get() {
@@ -584,7 +584,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends String> Program<S, E, String> readLine() {
@@ -633,7 +633,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends Exception> Program<S, E, String> readLine() {
@@ -767,7 +767,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends Exception> Program<S, E, ? extends String> readLine() {
@@ -814,7 +814,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends Exception> Program<S, E, ?> readLine() {
@@ -860,7 +860,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends Exception> Program<S, E, ?> readLine() {
@@ -908,7 +908,7 @@ class DieselAnnotationProcessorTest {
       import java.util.concurrent.CompletableFuture;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface ConsoleDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Console, E extends Exception> Program<S, E, ?> readLine() {
@@ -952,7 +952,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E> Program<S, E, String> get(String request) {
@@ -991,7 +991,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E> Program<S, E, ?> get(String request) {
@@ -1030,7 +1030,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E> Program<S, E, ? extends String> get(String request) {
@@ -1069,7 +1069,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E> Program<S, E, ? super String> get(String request) {
@@ -1111,7 +1111,7 @@ class DieselAnnotationProcessorTest {
       import java.util.concurrent.CompletableFuture;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E extends String, T> Program<S, E, T> get(String request, Class<T> clazz) {
@@ -1153,7 +1153,7 @@ class DieselAnnotationProcessorTest {
       import java.util.concurrent.CompletableFuture;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E extends String, T> Program<S, E, T> get(String request, Class<T> clazz) {
@@ -1194,7 +1194,7 @@ class DieselAnnotationProcessorTest {
       import java.util.concurrent.CompletableFuture;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E extends String> Program<S, E, ?> get(String request) {
@@ -1235,7 +1235,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StoreDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Store, E, T> Program<S, E, T> get(String key, Class<T> type) {
@@ -1280,7 +1280,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StoreDsl<T> {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <T, S extends Store<T>, E> Program<S, E, T> get(String key) {
@@ -1328,7 +1328,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StringStoreDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends StringStore, E> Program<S, E, String> get(String key) {
@@ -1374,7 +1374,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StoreDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Store, E, T extends Number> Program<S, E, T> get(String key) {
@@ -1421,7 +1421,7 @@ class DieselAnnotationProcessorTest {
       import java.lang.SuppressWarnings;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface StoreDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Store, E extends Exception, T> Program<S, E, T> get(String key, Class<T> type) {
@@ -1610,7 +1610,7 @@ class DieselAnnotationProcessorTest {
       import java.util.concurrent.CompletableFuture;
       import javax.annotation.processing.Generated;
 
-      @Generated("com.github.tonivade.diesel.DieselAnnotationProcessor")
+      @Generated("com.github.tonivade.diesel.processor.DieselAnnotationProcessor")
       public interface HttpDsl {
         @SuppressWarnings({ "unchecked", "rawtypes" } )
         static <S extends Http, E extends String> Program<S, E, Integer> success() {
