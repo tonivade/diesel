@@ -9,7 +9,10 @@ import static com.github.tonivade.diesel.Combine.zip;
 import static com.github.tonivade.diesel.Program.evalAll;
 import static com.github.tonivade.diesel.Program.raise;
 import static com.github.tonivade.diesel.Program.success;
+import static com.github.tonivade.diesel.Program.suspend;
+import static com.github.tonivade.diesel.Program.task;
 import static com.github.tonivade.diesel.Program.unit;
+import static java.util.Objects.requireNonNull;
 import static java.util.function.Function.identity;
 
 import com.github.tonivade.diesel.function.Finisher2;
@@ -22,12 +25,18 @@ import com.github.tonivade.diesel.function.Finisher8;
 import com.github.tonivade.diesel.function.Finisher9;
 
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
+
+import org.pcollections.PVector;
+import org.pcollections.TreePVector;
 
 /**
  * Concurrent combinators to execute {@link Program}s in parallel.
@@ -445,11 +454,200 @@ public final class Concurrent {
    */
   public static <S, E, T> Program<S, E, Collection<T>> parSequence(
       Executor executor, Collection<? extends Program<S, E, T>> programs) {
-    if (programs.isEmpty()) {
-      return success(List.of());
+    // one worker for each program, all of them at the same time
+    return parTraverse(executor, identity(), programs);
+  }
+
+  /**
+   * Applies the function to each value and executes the resulting programs in parallel using
+   * virtual threads, but no more than {@code n} at the same time, and sequences their results
+   * into a single program containing a collection of success values, in the order of the values.
+   *
+   * <p>Like {@link #parSequence(Collection)}, but with bounded parallelism, so calling a service
+   * for every element of a large collection doesn't make all the calls at once. The programs are
+   * started in the order of the values: each one starts when one of the running ones finishes.
+   *
+   * <p>
+   * The execution is fail-fast: as soon as any program fails, the remaining programs are
+   * cancelled, including the ones still waiting to start, and the resulting program fails with
+   * that error. Cancelled programs stop at their next step and run their finalizers, and the
+   * resulting program completes once they have stopped.
+   *
+   * @param n the maximum number of programs executed at the same time, greater than zero
+   * @param function the function used to map each value to a program
+   * @param values the values to be traversed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the input values
+   * @param <R> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
+   */
+  public static <S, E, T, R> Program<S, E, Collection<R>> parTraverseN(
+      int n, Function<? super T, ? extends Program<S, E, R>> function, Collection<T> values) {
+    return parTraverseN(DEFAULT_EXECUTOR, n, function, values);
+  }
+
+  /**
+   * Like {@link #parTraverseN(int, Function, Collection)}, but the programs are executed using
+   * the provided executor.
+   *
+   * <p>It forks at most {@code n} programs, each one running its share of the values one after
+   * another, so it never runs more than {@code n} programs on the executor at the same time. It
+   * doesn't limit what else the executor runs, if it's shared.
+   *
+   * @param executor the executor used to execute the programs in parallel
+   * @param n the maximum number of programs executed at the same time, greater than zero
+   * @param function the function used to map each value to a program
+   * @param values the values to be traversed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the input values
+   * @param <R> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
+   */
+  public static <S, E, T, R> Program<S, E, Collection<R>> parTraverseN(
+      Executor executor, int n, Function<? super T, ? extends Program<S, E, R>> function,
+      Collection<T> values) {
+    requireNonNull(executor);
+    requireNonNull(function);
+    requireNonNull(values);
+    if (n <= 0) {
+      throw new IllegalArgumentException("n must be greater than zero");
+    }
+    if (values.isEmpty()) {
+      return success(TreePVector.empty());
     }
 
-    return forkAllAndThen(executor, programs, Fiber::sequence);
+    var inputs = List.copyOf(values);
+    // the state is created on each evaluation, so the program can be evaluated more than once
+    return suspend(() -> {
+      var next = new AtomicInteger();
+      var results = new AtomicReferenceArray<R>(inputs.size());
+      Program<S, E, Unit> worker = traverseWorker(inputs, function, next, results);
+      var workers = Collections.nCopies(Math.min(n, inputs.size()), worker);
+      return parAll(executor, workers).map(_ -> resultsOf(results));
+    });
+  }
+
+  /**
+   * Applies the function to each value and executes the resulting programs in parallel using
+   * virtual threads, all of them at the same time, and sequences their results into a single
+   * program containing a collection of success values, in the order of the values.
+   *
+   * <p>Like {@code parSequence(traverse(function, values))}, but the function is only called
+   * when the program runs, and for each value when its program starts, not for all of them when
+   * the program is created.
+   *
+   * <p>
+   * The execution is fail-fast: as soon as any program fails, the remaining programs are
+   * cancelled, and the resulting program fails with that error. Cancelled programs stop at their
+   * next step and run their finalizers, and the resulting program completes once they have
+   * stopped.
+   *
+   * @param function the function used to map each value to a program
+   * @param values the values to be traversed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the input values
+   * @param <R> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws NullPointerException if any argument is {@code null}
+   * @see #parTraverseN(int, Function, Collection)
+   */
+  public static <S, E, T, R> Program<S, E, Collection<R>> parTraverse(
+      Function<? super T, ? extends Program<S, E, R>> function, Collection<T> values) {
+    return parTraverse(DEFAULT_EXECUTOR, function, values);
+  }
+
+  /**
+   * Like {@link #parTraverse(Function, Collection)}, but the programs are executed using the
+   * provided executor.
+   *
+   * @param executor the executor used to execute the programs in parallel
+   * @param function the function used to map each value to a program
+   * @param values the values to be traversed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the input values
+   * @param <R> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws NullPointerException if any argument is {@code null}
+   */
+  public static <S, E, T, R> Program<S, E, Collection<R>> parTraverse(
+      Executor executor, Function<? super T, ? extends Program<S, E, R>> function,
+      Collection<T> values) {
+    // one worker for each value, at least one so an empty collection isn't rejected
+    return parTraverseN(executor, Math.max(1, values.size()), function, values);
+  }
+
+  /**
+   * Executes a collection of programs in parallel using virtual threads, but no more than
+   * {@code n} at the same time, and sequences their results into a single program containing a
+   * collection of success values, in the order of the programs.
+   *
+   * <p>Like {@link #parSequence(Collection)}, but with bounded parallelism. The programs are
+   * started in their order: each one starts when one of the running ones finishes. The execution
+   * is fail-fast, see {@link #parTraverseN(int, Function, Collection)}.
+   *
+   * @param n the maximum number of programs executed at the same time, greater than zero
+   * @param programs the programs to be executed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
+   */
+  public static <S, E, T> Program<S, E, Collection<T>> parSequenceN(
+      int n, Collection<? extends Program<S, E, T>> programs) {
+    return parSequenceN(DEFAULT_EXECUTOR, n, programs);
+  }
+
+  /**
+   * Like {@link #parSequenceN(int, Collection)}, but the programs are executed using the
+   * provided executor, never more than {@code n} of them on the executor at the same time.
+   *
+   * @param executor the executor used to execute the programs in parallel
+   * @param n the maximum number of programs executed at the same time, greater than zero
+   * @param programs the programs to be executed
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a new program representing the parallel computation with sequenced results
+   * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
+   */
+  public static <S, E, T> Program<S, E, Collection<T>> parSequenceN(
+      Executor executor, int n, Collection<? extends Program<S, E, T>> programs) {
+    return parTraverseN(executor, n, identity(), programs);
+  }
+
+  // takes the next value, runs its program and stores the result, until there are no values left
+  private static <S, E, T, R> Program<S, E, Unit> traverseWorker(
+      List<T> inputs, Function<? super T, ? extends Program<S, E, R>> function,
+      AtomicInteger next, AtomicReferenceArray<R> results) {
+    return suspend(() -> {
+      int index = next.getAndIncrement();
+      if (index >= inputs.size()) {
+        return unit();
+      }
+      return pipe(
+          function.apply(inputs.get(index)),
+          result -> task(() -> results.set(index, result)),
+          _ -> traverseWorker(inputs, function, next, results));
+    });
+  }
+
+  private static <R> Collection<R> resultsOf(AtomicReferenceArray<R> results) {
+    PVector<R> list = TreePVector.empty();
+    for (int i = 0; i < results.length(); i++) {
+      list = list.plus(results.get(i));
+    }
+    return list;
   }
 
   /**
