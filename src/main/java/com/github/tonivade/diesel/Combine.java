@@ -947,6 +947,15 @@ public final class Combine {
     return program.catchAll(recover);
   }
 
+  public static <S, R, E, T> Program<R, E, T> local(Program<S, E, T> program,
+      Function<? super R, ? extends S> mapper) {
+    return program.local(mapper);
+  }
+
+  public static <S, R, E, T> Program<R, E, T> provide(Program<S, E, T> program, S state) {
+    return program.provide(state);
+  }
+
   /**
    * Installs a finalizer in a program.
    *
