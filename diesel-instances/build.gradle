@@ -6,8 +6,8 @@ publishing {
       artifactId = 'diesel-instances'
 
       pom {
-        name = 'Diesel Annotation Processor'
-        description = 'Annotation processor for Diesel'
+        name = 'Diesel Purefun Instances'
+        description = 'Diesel Purefun Typeclasses instances'
       }
     }
   }
