@@ -19,6 +19,7 @@ import com.github.tonivade.diesel.AST.Finalize;
 import com.github.tonivade.diesel.AST.FlatMap;
 import com.github.tonivade.diesel.AST.FlatMapError;
 import com.github.tonivade.diesel.AST.FoldMap;
+import com.github.tonivade.diesel.AST.Local;
 import com.github.tonivade.diesel.AST.Forked;
 import com.github.tonivade.diesel.AST.Memoized;
 import com.github.tonivade.diesel.AST.Polled;
@@ -1487,10 +1488,32 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
     return transform(Result::success);
   }
 
+  /**
+   * Runs this program with an environment derived from the environment of the program that runs it.
+   * The mapper is called every time the program runs, not when it's created. The previous
+   * environment is restored when this program ends, whatever the way it ends: with a value, an
+   * error, an exception or a cancellation. A finalizer installed inside sees the new environment,
+   * one outside sees the previous one. A program forked inside inherits the new environment.
+   *
+   * @param mapper the function that creates the environment of this program from the current one
+   * @param <R> the type of the environment of the program that runs it
+   * @return a program that runs this one with the environment created by the mapper
+   * @see #provide(Object)
+   */
   default <R> Program<R, E, T> local(Function<? super R, ? extends S> mapper) {
     return new Local<>(this, mapper);
   }
 
+  /**
+   * Runs this program with the given environment, ignoring the environment of the program that runs
+   * it, which is restored when this program ends. Like {@link #local(Function)} with a mapper that
+   * always returns the given environment.
+   *
+   * @param environment the environment of this program
+   * @param <R> the type of the environment of the program that runs it
+   * @return a program that runs this one with the given environment
+   * @see #local(Function)
+   */
   default <R> Program<R, E, T> provide(S environment) {
     return local(_ -> environment);
   }

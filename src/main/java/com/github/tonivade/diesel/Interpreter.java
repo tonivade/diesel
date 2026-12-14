@@ -14,6 +14,7 @@ import com.github.tonivade.diesel.AST.Finalize;
 import com.github.tonivade.diesel.AST.FlatMap;
 import com.github.tonivade.diesel.AST.FlatMapError;
 import com.github.tonivade.diesel.AST.FoldMap;
+import com.github.tonivade.diesel.AST.Local;
 import com.github.tonivade.diesel.AST.Forked;
 import com.github.tonivade.diesel.AST.Memoized;
 import com.github.tonivade.diesel.AST.Polled;
@@ -187,7 +188,12 @@ final class Interpreter {
           }
           case Local(var source, var mapper) -> {
             var f = (Function<Object, Object>) mapper;
-            stack.push(Frame.local(state));
+            // a LocalFrame on top already restores the environment from before it, and nothing runs
+            // between the two when they are popped, so a recursion through local doesn't grow the
+            // stack
+            if (!(stack.peek() instanceof LocalFrame)) {
+              stack.push(Frame.local(state));
+            }
             state = f.apply(state);
             current = source;
           }

@@ -540,12 +540,32 @@ final class AST {
       requireNonNull(region);
     }
   }
-}
 
-record Local<S, R, E, T>(Program<R, E, T> current, Function<? super S, ? extends R> mapper) implements Program<S, E, T> {
+  /**
+   * Represents a computation that runs another program with a different environment, like
+   * {@link Program#local(Function)}. The environment of the enclosing program is restored when the
+   * other program ends, whatever the way it ends.
+   *
+   * @param current the program that runs with the new environment
+   * @param mapper the function that creates the new environment from the current one
+   * @param <S> the type of the current environment
+   * @param <R> the type of the new environment
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   */
+  record Local<S, R, E, T>(Program<R, E, T> current, Function<? super S, ? extends R> mapper)
+      implements Program<S, E, T> {
 
-  public Local {
-    requireNonNull(current);
-    requireNonNull(mapper);
+    /**
+     * Creates the program, rejecting null components.
+     *
+     * @param current the program that runs with the new environment
+     * @param mapper the function that creates the new environment from the current one
+     * @throws NullPointerException if any component is {@code null}
+     */
+    public Local {
+      requireNonNull(current);
+      requireNonNull(mapper);
+    }
   }
 }

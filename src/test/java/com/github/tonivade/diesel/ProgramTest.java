@@ -1207,6 +1207,23 @@ class ProgramTest {
   }
 
   @Test
+  void aRecursionThroughLocalSeesEveryEnvironmentAndRestoresTheOriginal() {
+    Program<Integer, Void, Tuple<Integer, Integer>> program =
+        pipe(nestedLocal(1_000_000), inner ->
+            pipe(Program.access(identity()), outer -> success(new Tuple<>(inner, outer))));
+
+    assertThat(program.eval(0))
+        .isEqualTo(Result.success(new Tuple<>(1_000_000, 0)));
+  }
+
+  // the next local is in the tail of the previous one, like a loop
+  private static Program<Integer, Void, Integer> nestedLocal(int n) {
+    return n == 0
+        ? Program.access(identity())
+        : Combine.local(pipe(unit(), _ -> nestedLocal(n - 1)), value -> value + 1);
+  }
+
+  @Test
   void aLongChainOfLocalScopesIsStackSafe() {
     Program<Integer, Void, Integer> program = Program.access(identity());
 

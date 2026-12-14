@@ -947,11 +947,34 @@ public final class Combine {
     return program.catchAll(recover);
   }
 
+  /**
+   * Runs a program with an environment derived from the environment of the program that runs it, see
+   * {@link Program#local(Function)}.
+   *
+   * @param program the program to run with the new environment
+   * @param mapper the function that creates the environment of the program from the current one
+   * @param <S> the type of the environment of the program
+   * @param <R> the type of the environment of the program that runs it
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a program that runs the program with the environment created by the mapper
+   */
   public static <S, R, E, T> Program<R, E, T> local(Program<S, E, T> program,
       Function<? super R, ? extends S> mapper) {
     return program.local(mapper);
   }
 
+  /**
+   * Runs a program with the given environment, see {@link Program#provide(Object)}.
+   *
+   * @param program the program to run with the given environment
+   * @param state the environment of the program
+   * @param <S> the type of the environment of the program
+   * @param <R> the type of the environment of the program that runs it
+   * @param <E> the type of the error
+   * @param <T> the type of the result
+   * @return a program that runs the program with the given environment
+   */
   public static <S, R, E, T> Program<R, E, T> provide(Program<S, E, T> program, S state) {
     return program.provide(state);
   }
