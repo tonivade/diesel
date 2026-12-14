@@ -7,6 +7,7 @@ package com.github.tonivade.diesel.examples;
 import static com.github.tonivade.diesel.Combine.attempt;
 import static com.github.tonivade.diesel.Combine.branch;
 import static com.github.tonivade.diesel.Combine.chain;
+import static com.github.tonivade.diesel.Combine.local;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Combine.recover;
 import static com.github.tonivade.diesel.Console.prompt;
@@ -19,6 +20,11 @@ import com.github.tonivade.diesel.Random;
 import com.github.tonivade.diesel.Ref;
 import com.github.tonivade.diesel.Unit;
 
+/*
+ * This is an application example using Combine.local() to get access to specific contexts. This way
+ * you don't need a big class that requires to implement all the different context required by
+ * each individual mini-program. This way you can mix different context in the same application.
+ */
 interface Game {
 
   sealed interface GameError {}
@@ -33,16 +39,16 @@ interface Game {
     return pipe(
         Ref.make(0),
         reference -> pipe(
-            prompt("Do you want to play a game? (Y/y)"),
+            local(prompt("Do you want to play a game? (Y/y)"), GameContext::console),
             branch(answer -> answer.equalsIgnoreCase("y"),
-                _ -> randomNumber(reference).andThen(loop(reference)),
-                _ -> writeLine("Bye!")
+                _ -> pipe(local(randomNumber(reference), GameContext::random), _ -> loop(reference)),
+                _ -> local(writeLine("Bye!"), GameContext::console)
                 )
             )
         );
   }
 
-  static Program<GameContext, GameError, Unit> randomNumber(Ref<Integer> reference) {
+  static Program<Random.Service, GameError, Unit> randomNumber(Ref<Integer> reference) {
     return pipe(
         nextInt(10),
         reference::set
@@ -51,16 +57,16 @@ interface Game {
 
   static Program<GameContext, GameError, Unit> loop(Ref<Integer> reference) {
     return pipe(
-        readNumber(),
+        local(readNumber(), GameContext::console),
         n -> checkNumber(reference, n),
         branch(
-            () -> writeLine("YOU WIN!!"),
+            () -> local(writeLine("YOU WIN!!"), GameContext::console),
             () -> loop(reference)
           )
       );
   }
 
-  static Program<GameContext, GameError, Integer> readNumber() {
+  static Program<Console.Service, GameError, Integer> readNumber() {
     return recover(
         pipe(
           prompt("Enter a number"),
@@ -70,12 +76,21 @@ interface Game {
       );
   }
 
-  static Program<GameContext, GameError, Boolean> checkNumber(Ref<Integer> reference, int number) {
+  static <S, E> Program<S, E, Boolean> checkNumber(Ref<Integer> reference, int number) {
     return chain(
         reference.get(),
         value -> value == number
       );
   }
 
-  abstract class GameContext implements Random.Service, Console.Service {}
+  abstract class GameContext {
+
+    Console.Service console() {
+      return new Console.Service() {};
+    }
+
+    Random.Service random() {
+      return new Random.Service() {};
+    }
+  }
 }
