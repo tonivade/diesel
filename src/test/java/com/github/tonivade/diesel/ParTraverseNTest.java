@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -39,10 +40,16 @@ class ParTraverseNTest {
   void runsNoMoreThanNProgramsAtTheSameTime() {
     var running = new AtomicInteger();
     var maxRunning = new AtomicInteger();
+    // the first n programs wait for each other, so all of them are running at the same time
+    var allRunning = new CountDownLatch(3);
     var values = IntStream.range(0, 12).boxed().toList();
 
     var program = parTraverseN(3, (Integer i) -> pipe(
         task(() -> maxRunning.accumulateAndGet(running.incrementAndGet(), Math::max)),
+        _ -> i < 3 ? task(() -> {
+          allRunning.countDown();
+          await(allRunning);
+        }) : Program.unit(),
         _ -> delayed(Delay.ofMillis(30), success(i)),
         result -> pipe(task(running::decrementAndGet), _ -> success(result))), values);
 
@@ -55,9 +62,16 @@ class ParTraverseNTest {
     var running = new AtomicInteger();
     var maxRunning = new AtomicInteger();
 
+    // all of them wait for each other, so they only finish if they are running at the same time
+    var allRunning = new CountDownLatch(3);
+
     var program = parTraverseN(10, (Integer i) -> pipe(
         task(() -> maxRunning.accumulateAndGet(running.incrementAndGet(), Math::max)),
-        _ -> delayed(Delay.ofMillis(100), success(i))), List.of(1, 2, 3));
+        _ -> task(() -> {
+          allRunning.countDown();
+          await(allRunning);
+        }),
+        _ -> success(i)), List.of(1, 2, 3));
 
     assertThat(program.eval()).isEqualTo(Result.success(List.of(1, 2, 3)));
     assertThat(maxRunning).hasValue(3);
@@ -89,6 +103,42 @@ class ParTraverseNTest {
     assertThat(program.eval()).isEqualTo(Result.failure("error"));
     assertThat(started).containsExactlyInAnyOrder(1, 2);
     assertThat(cancelled).containsExactly(2);
+  }
+
+  @Test
+  void anExceptionThrownByTheFunctionCancelsTheRunningProgramsAndDoesNotStartTheRest() {
+    var started = new ConcurrentLinkedQueue<Integer>();
+    var cancelled = new ConcurrentLinkedQueue<Integer>();
+    var secondStarted = new CountDownLatch(1);
+
+    // the function throws for the first value once the second one is running forever
+    var program = parTraverseN(2, (Integer i) -> {
+      if (i == 1) {
+        await(secondStarted);
+        throw new IllegalStateException("boom");
+      }
+      return pipe(
+          task(() -> started.add(i)),
+          _ -> task(secondStarted::countDown),
+          _ -> ensuring(Program.<Void, String, Integer>never(), task(() -> cancelled.add(i))));
+    }, List.of(1, 2, 3, 4, 5));
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("boom");
+    assertThat(started).containsExactly(2);
+    assertThat(cancelled).containsExactly(2);
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(5, TimeUnit.SECONDS)) {
+        throw new AssertionError("timed out waiting for the latch");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(e);
+    }
   }
 
   @Test

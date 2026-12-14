@@ -23,7 +23,6 @@ import com.github.tonivade.diesel.function.Finisher7;
 import com.github.tonivade.diesel.function.Finisher8;
 import com.github.tonivade.diesel.function.Finisher9;
 
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +33,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
+
+import org.pcollections.PVector;
+import org.pcollections.TreePVector;
 
 /**
  * Concurrent combinators to execute {@link Program}s in parallel.
@@ -493,7 +495,8 @@ public final class Concurrent {
    * the provided executor.
    *
    * <p>It forks at most {@code n} programs, each one running its share of the values one after
-   * another, so it never uses more than {@code n} threads of the executor.
+   * another, so it never runs more than {@code n} programs on the executor at the same time. It
+   * doesn't limit what else the executor runs, if it's shared.
    *
    * @param executor the executor used to execute the programs in parallel
    * @param n the maximum number of programs executed at the same time, greater than zero
@@ -544,11 +547,11 @@ public final class Concurrent {
   }
 
   private static <R> Collection<R> resultsOf(AtomicReferenceArray<R> results) {
-    var list = new ArrayList<R>(results.length());
+    PVector<R> list = TreePVector.empty();
     for (int i = 0; i < results.length(); i++) {
-      list.add(results.get(i));
+      list = list.plus(results.get(i));
     }
-    return List.copyOf(list);
+    return list;
   }
 
   /**
