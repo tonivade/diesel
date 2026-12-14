@@ -5,6 +5,7 @@
 package com.github.tonivade.diesel.examples;
 
 import static com.github.tonivade.diesel.Combine.attempt;
+import static com.github.tonivade.diesel.Combine.branch;
 import static com.github.tonivade.diesel.Combine.chainAll;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Combine.recover;
@@ -62,13 +63,26 @@ interface Todo {
   }
 
   static Program<TodoContext, TodoError, Unit> program() {
+    return pipe(Ref.make(0), Todo::loop);
+  }
+
+  static Program<TodoContext, TodoError, Unit> loop(Ref<Integer> reference) {
     return pipe(
-        Ref.make(0),
-        reference -> pipe(
-          printMenuAndGetOption(),
-          action -> executeAction(reference, action)
-        )
-      );
+        printMenuAndGetOption(),
+        branch(
+            Todo::isExit,
+            _ -> writeLine("Bye!"),
+            action ->
+                pipe(
+                    recover(
+                        executeAction(reference, action),
+                        error -> writeLine("error: " + error)),
+                    _ -> loop(reference)))
+        );
+  }
+
+  static boolean isExit(Integer action) {
+    return action == 7;
   }
 
   static Program<TodoContext, TodoError, Integer> printMenuAndGetOption() {
@@ -77,7 +91,9 @@ interface Todo {
           printMenu(),
           _ -> readOption()
         ),
-        _ -> printMenuAndGetOption()
+        error -> pipe(
+            writeLine("error: " + error),
+            _ -> printMenuAndGetOption())
       );
   }
 
@@ -89,7 +105,6 @@ interface Todo {
       case 4 -> deleteTodo();
       case 5 -> deleteAllTodos();
       case 6 -> markCompleted();
-      case 7 -> writeLine("Bye!");
       default -> failure(new InvalidOption(action));
     };
   }
@@ -142,16 +157,14 @@ interface Todo {
     return pipe(
         findAll(),
         succeed(list -> list.stream().map(Object::toString).collect(joining("\n"))),
-        Console::writeLine,
-        _ -> program()
+        Console::writeLine
       );
   }
 
   static Program<TodoContext, TodoError, Unit> deleteAllTodos() {
     return pipe(
         deleteAll(),
-        _ -> writeLine("all todo removed"),
-        _ -> program());
+        _ -> writeLine("all todo removed"));
   }
 
   static Program<TodoContext, TodoError, Unit> createTodo(Ref<Integer> reference) {
@@ -161,16 +174,14 @@ interface Todo {
             prompt("Enter title"),
             (id, title) -> new TodoEntity(id, title, NOT_COMPLETED)),
         Todo::create,
-        _ -> writeLine("todo created"),
-        _ -> program());
+        _ -> writeLine("todo created"));
   }
 
   static Program<TodoContext, TodoError, Unit> deleteTodo() {
     return pipe(
         promptId(),
         Todo::deleteOne,
-        _ -> writeLine("todo removed"),
-        _ -> program());
+        _ -> writeLine("todo removed"));
   }
 
   static Program<TodoContext, TodoError, Unit> findTodo() {
@@ -178,16 +189,14 @@ interface Todo {
         promptId(),
         Todo::findOne,
         optional -> success(optional.map(Object::toString).orElse("not found")),
-        Console::writeLine,
-        _ -> program());
+        Console::writeLine);
   }
 
   static Program<TodoContext, TodoError, Unit> markCompleted() {
     return pipe(
         promptId(),
         id -> update(id, entity -> entity.withState(COMPLETED)),
-        _ -> writeLine("todo completed"),
-        _ -> program());
+        _ -> writeLine("todo completed"));
   }
 
   static Program<TodoContext, TodoError, Integer> promptId() {
