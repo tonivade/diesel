@@ -358,7 +358,7 @@ final class Interpreter {
    * neither is lost. It compares the instances because an exception can't suppress itself.
    */
   @SuppressWarnings("ReferenceEquality")
-  private static <S> void runFinalizer(Deque<Frame> stack, Deque<Region> regions, Throwable e) {
+  private static void runFinalizer(Deque<Frame> stack, Deque<Region> regions, Throwable e) {
     // resumes the unwinding once the finalizer is done, marked so the cancellation keeps it
     stack.push(Frame.fold(
         _ -> Program.raise(new Resume(e)),
@@ -425,7 +425,7 @@ final class Interpreter {
   }
 
   // the region ends when the UnmaskFrame is popped
-  private static <S> Region enterUncancelable(Deque<Frame> stack, Deque<Region> regions) {
+  private static Region enterUncancelable(Deque<Frame> stack, Deque<Region> regions) {
     var region = new Region();
     regions.push(region);
     stack.push(Frame.unmask(region));

@@ -548,13 +548,13 @@ final class AST {
    *
    * @param current the program that runs with the new environment
    * @param mapper the function that creates the new environment from the current one
-   * @param <S> the type of the current environment
-   * @param <R> the type of the new environment
+   * @param <R> the type of the current environment
+   * @param <S> the type of the new environment
    * @param <E> the type of the error
    * @param <T> the type of the result
    */
-  record Local<S, R, E, T>(Program<R, E, T> current, Function<? super S, ? extends R> mapper)
-      implements Program<S, E, T> {
+  record Local<R, S, E, T>(Program<S, E, T> current, Function<? super R, ? extends S> mapper)
+      implements Program<R, E, T> {
 
     /**
      * Creates the program, rejecting null components.
