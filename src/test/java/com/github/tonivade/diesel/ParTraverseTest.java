@@ -73,10 +73,15 @@ class ParTraverseTest {
     @Test
     void failsFastAndCancelsTheRunningPrograms() {
       var cancelled = new ConcurrentLinkedQueue<Integer>();
+      // counted down inside ensuring, so the finalizers are installed before the first one fails
+      var othersRunning = new CountDownLatch(2);
 
+      // the first one fails once the others are running forever
       var program = parTraverse((Integer i) -> switch (i) {
-        case 1 -> delayed(Delay.ofMillis(50), failure("error"));
-        default -> ensuring(Program.<Void, String, Integer>never(), task(() -> cancelled.add(i)));
+        case 1 -> pipe(task(() -> await(othersRunning)), _ -> failure("error"));
+        default -> ensuring(
+            pipe(task(othersRunning::countDown), _ -> Program.never()),
+            task(() -> cancelled.add(i)));
       }, List.of(1, 2, 3));
 
       assertThat(program.eval()).isEqualTo(Result.failure("error"));
