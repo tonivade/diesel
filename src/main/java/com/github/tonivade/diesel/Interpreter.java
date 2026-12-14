@@ -186,7 +186,7 @@ final class Interpreter {
             current = f.apply(state);
           }
           case Local(var source, var mapper) -> {
-            var f = (Function<Object, Program<?, ?, ?>>) mapper;
+            var f = (Function<Object, Object>) mapper;
             stack.push(Frame.local(state));
             state = f.apply(state);
             current = source;

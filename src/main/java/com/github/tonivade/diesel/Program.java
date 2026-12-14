@@ -1491,7 +1491,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
     return new Local<>(this, mapper);
   }
 
-  default Program<Void, E, T> provide(S environment) {
+  default <R> Program<R, E, T> provide(S environment) {
     return local(_ -> environment);
   }
 

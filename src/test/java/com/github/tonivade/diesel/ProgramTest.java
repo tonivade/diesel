@@ -1037,23 +1037,25 @@ class ProgramTest {
 
   @Test
   void localTransformsTheEnvironment() {
-    var program = Program.<String, Void, Integer>access(String::length)
-        .<Integer>local(length -> "x".repeat(length));
+    Program<Integer, Void, Integer> program =
+        Combine.local(
+            Program.access(String::length),
+            length -> "x".repeat(length));
 
     assertThat(program.eval(3)).isEqualTo(Result.success(3));
   }
 
   @Test
   void localRestoresTheOriginalEnvironment() {
-    var program = Program.<String, Void, String>access(String::toUpperCase)
-        .flatMap(upper ->
-            Program.<Integer, Void, String>access(String::valueOf)
-                .<String>local(value -> value.length())
-                .flatMap(length ->
-                    Program.<String, Void, String>access(String::toLowerCase)
-                        .map(lower -> upper + ":" + length + ":" + lower)
-                )
-        );
+    Program<String, Void, String> program = Combine.pipe(
+        Program.access(String::toUpperCase),
+        upper -> Combine.pipe(
+          Combine.local(
+            Program.access(String::valueOf),
+            String::length),
+          length -> Combine.chain(
+            Program.access(String::toLowerCase),
+            lower -> upper + ":" + length + ":" + lower)));
 
     assertThat(program.eval("Diesel"))
         .isEqualTo(Result.success("DIESEL:6:diesel"));
@@ -1061,24 +1063,31 @@ class ProgramTest {
 
   @Test
   void nestedLocalScopesRestoreTheirPreviousEnvironments() {
-    var program = Program.<String, Void, String>access(String::toUpperCase)
-        .flatMap(upper ->
-            Program.<Integer, Void, String>access(i -> "number:" + i)
-                .flatMap(inner ->
-                    Program.<Integer, Void, String>access(Object::toString)
-                        .flatMap(number ->
-                            Program.<Boolean, Void, String>access(
-                                    b -> b ? "true" : "false")
-                                .<Integer>local(value -> value > 5)
-                                .map(nested ->
-                                    inner + ":" + number + ":" + nested)
-                        )
-                )
-                .local(String::length)
-                .flatMap(inner ->
-                    Program.<String, Void, String>access(String::toLowerCase)
-                        .map(lower -> upper + ":" + inner + ":" + lower)
-                )
+    Program<String, Void, String> program = Combine.pipe(
+        Program.access(String::toUpperCase),
+        upper ->
+            Combine.pipe(
+                Combine.local(
+                    Combine.pipe(
+                        Program.access(i -> "number:" + i),
+                        inner ->
+                            Combine.pipe(
+                                Program.access(Object::toString),
+                                number ->
+                                    Combine.chain(
+                                        Combine.local(
+                                            Program.access(b -> b ? "true" : "false"),
+                                            value -> value > 5),
+                                        nested -> inner + ":" + number + ":" + nested
+                                    )
+                            )
+                    ),
+                    String::length),
+                inner ->
+                    Combine.chain(
+                        Program.access(String::toLowerCase),
+                        lower -> upper + ":" + inner + ":" + lower)
+            )
         );
 
     assertThat(program.eval("diesel"))
@@ -1087,8 +1096,10 @@ class ProgramTest {
 
   @Test
   void provideSuppliesTheEnvironment() {
-    var program = Program.<String, Void, String>access(String::toUpperCase)
-        .provide("diesel");
+    Program<Void, Void, String> program =
+        Combine.provide(
+            Program.access(String::toUpperCase),
+            "diesel");
 
     assertThat(program.eval())
         .isEqualTo(Result.success("DIESEL"));
@@ -1098,20 +1109,23 @@ class ProgramTest {
   void provideDoesNotEvaluateTheProgramWhenCreated() {
     var calls = new AtomicInteger();
 
-    var program = Program.<String, Void>task(calls::incrementAndGet)
-        .provide("diesel");
+    Program<Void, Void, Unit> program =
+        Combine.provide(
+            Program.task(calls::incrementAndGet), "diesel");
 
     assertThat(calls).hasValue(0);
 
-    program.eval();
+    var result = program.eval();
 
     assertThat(calls).hasValue(1);
+    assertThat(result).isEqualTo(Result.unit());
   }
 
   @Test
   void localPreservesTypedFailures() {
-    var program = Program.<String, String, Integer>failure("boom")
-        .<Integer>local(value -> String.valueOf(value));
+    var program = Combine.local(
+        Program.failure("boom"),
+        String::valueOf);
 
     assertThat(program.eval(42))
         .isEqualTo(Result.failure("boom"));
@@ -1119,10 +1133,12 @@ class ProgramTest {
 
   @Test
   void catchAllOutsideLocalRunsWithTheOriginalEnvironment() {
-    var program =
-        Program.<String, Void, Integer>raise(IllegalStateException::new)
-            .<Integer>local(Object::toString)
-            .catchAll(_ -> Program.access(value -> value));
+    Program<Integer, Void, Integer> program =
+        Combine.catchAll(
+            Combine.local(
+                Program.raise(IllegalStateException::new),
+                Object::toString),
+            _ -> Program.access(identity()));
 
     assertThat(program.eval(42))
         .isEqualTo(Result.success(42));
@@ -1130,11 +1146,14 @@ class ProgramTest {
 
   @Test
   void localMapperExceptionCanBeCaughtOutsideLocal() {
-    var program = Program.<String, Void, Integer>access(String::length)
-        .<Integer>local(_ -> {
-          throw new IllegalStateException("mapper");
-        })
-        .catchAll(_ -> Program.access(value -> value));
+    Program<Integer, Void, Integer> program =
+        Combine.catchAll(
+          Combine.local(
+              Program.<String, Void, Integer>access(String::length),
+              _ -> {
+                throw new IllegalStateException("mapper");
+              }),
+          _ -> Program.access(identity()));
 
     assertThat(program.eval(42))
         .isEqualTo(Result.success(42));
@@ -1144,12 +1163,14 @@ class ProgramTest {
   void finalizerInsideLocalUsesTheTransformedEnvironment() {
     var seen = new AtomicReference<Integer>();
 
-    var finalizer = Program.<String, Void, Integer>access(String::length)
-        .flatMap(length -> task(() -> seen.set(length)));
-
-    var program = Program.<String, Void, String>success("resource")
-        .ensuring(finalizer)
-        .<Integer>local(value -> "x".repeat(value));
+    Program<Integer, Void, String> program =
+        Combine.local(
+            Combine.ensuring(
+                Program.success("resource"),
+                Combine.pipe(
+                    Program.access(String::length),
+                    length -> task(() -> seen.set(length)))),
+            value -> "x".repeat(value));
 
     assertThat(program.eval(6))
         .isEqualTo(Result.success("resource"));
@@ -1161,10 +1182,12 @@ class ProgramTest {
   void asyncInsideLocalReceivesTheTransformedEnvironment() {
     var seen = new AtomicReference<Integer>();
 
-    var program = Program.<String, Void, Integer>async((value, callback) -> {
-      seen.set(value.length());
-      callback.complete(Result.success(value.length()));
-    }).local(String::valueOf);
+    var program = Combine.local(
+        Program.async((value, callback) -> {
+          seen.set(value.length());
+          callback.complete(Result.success(value.length()));
+        }),
+        String::valueOf);
 
     assertThat(program.eval(123))
         .isEqualTo(Result.success(3));
@@ -1185,7 +1208,7 @@ class ProgramTest {
 
   @Test
   void aLongChainOfLocalScopesIsStackSafe() {
-    var program = Program.<Integer, Void, Integer>access(identity());
+    Program<Integer, Void, Integer> program = Program.access(identity());
 
     for (int i = 0; i < 100_000; i++) {
       program = program.local(value -> value + 1);
@@ -1199,11 +1222,13 @@ class ProgramTest {
   void localMapperIsEvaluatedWhenTheProgramRuns() {
     var calls = new AtomicInteger();
 
-    var program = Program.<String, Void, Integer>access(String::length)
-        .<String>local(value -> {
-          calls.incrementAndGet();
-          return value;
-        });
+    Program<String, Void, Integer> program =
+        Combine.local(
+            Program.access(String::length),
+            value -> {
+              calls.incrementAndGet();
+              return value;
+            });
 
     assertThat(calls).hasValue(0);
 
@@ -1217,11 +1242,13 @@ class ProgramTest {
   void localMapperIsEvaluatedForEveryEvaluation() {
     var calls = new AtomicInteger();
 
-    var program = Program.<String, Void, Integer>access(String::length)
-        .<String>local(value -> {
-          calls.incrementAndGet();
-          return value;
-        });
+    Program<String, Void, Integer> program =
+        Combine.local(
+            Program.access(String::length),
+            value -> {
+              calls.incrementAndGet();
+              return value;
+            });
 
     var result1 = program.eval("diesel");
     var result2 = program.eval("diesel");
@@ -1236,9 +1263,12 @@ class ProgramTest {
     var seen = new AtomicReference<Integer>();
     var started = new CountDownLatch(1);
 
-    var program = Program.<String, Void, Unit>async((_, _) -> started.countDown())
-        .<Integer>local(Object::toString)
-        .onExit(_ -> Program.inspect(seen::set));
+    Program<Integer, Void, Unit> program =
+        Combine.onExit(
+            Combine.local(
+                Program.async((_, _) -> started.countDown()),
+                Object::toString),
+            _ -> Program.inspect(seen::set));
 
     var fiber = program.fork().provide(42).evalOrElseThrow();
 
