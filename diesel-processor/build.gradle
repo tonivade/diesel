@@ -1,0 +1,34 @@
+description = 'Diesel - Annotation Processor'
+
+publishing {
+  publications {
+    mavenJava {
+      artifactId = 'diesel-processor'
+
+      pom {
+        name = 'Diesel Annotation Processor'
+        description = 'Annotation processor for Diesel'
+      }
+    }
+  }
+}
+
+dependencies {
+  implementation(project(':diesel-core'))
+  implementation(libs.javapoet)
+
+  testImplementation(libs.compileTesting)
+}
+
+test {
+  useJUnitPlatform()
+
+  jvmArgs([
+    '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
+    '--add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED',
+    '--add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED',
+    '--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED',
+    '--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED',
+    '--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED'
+  ])
+}
