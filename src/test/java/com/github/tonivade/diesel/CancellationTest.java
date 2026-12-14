@@ -1205,6 +1205,26 @@ class CancellationTest {
     assertThat(executed).hasValue(1);
   }
 
+  @Test
+  void aFinalizerCanCancelItsOwnFiberWithoutWaitingForItself() throws Exception {
+    var self = new CompletableFuture<Fiber<Void, Unit>>();
+    var finalized = new CompletableFuture<Void>();
+
+    Program<Void, Void, Unit> program = Program.<Void, Void>unit()
+        .ensuring(suspend(() -> pipe(
+            Program.<Void, Void, Fiber<Void, Unit>>supply(self::join),
+            fiber -> fiber.<Void, Void>cancel(),
+            _ -> task(() -> finalized.complete(null)))));
+
+    var fiber = program.fork().evalOrElseThrow();
+    self.complete(fiber);
+
+    // sin el arreglo, el finalizer espera a su propio fiber y esto expira
+    finalized.get(5, TimeUnit.SECONDS);
+    assertThat(fiber.future().handle((_, _) -> null).get(5, TimeUnit.SECONDS)).isNull();
+    assertThat(fiber.poll().evalOrElseThrow()).contains(Outcome.canceled());
+  }
+
   /**
    * A program that installs its finalizer, signals that it has started and then waits forever,
    * so it only finishes when it is cancelled.

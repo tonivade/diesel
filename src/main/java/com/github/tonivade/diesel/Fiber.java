@@ -84,7 +84,9 @@ public final class Fiber<E, T> {
     // the future of a fork only completes once the cancelled program has run its finalizers
     return pipe(
         task(() -> future.cancel(true)),
-        _ -> Program.join(future.handle((_, _) -> Result.unit())));
+        _ -> suspend(() -> future.isRunningInCurrentThread()
+            ? Program.unit()
+            : Program.join(future.handle((_, _) -> Result.unit()))));
   }
 
   /**
