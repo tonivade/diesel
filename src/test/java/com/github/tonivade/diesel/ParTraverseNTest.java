@@ -21,6 +21,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -171,6 +172,19 @@ class ParTraverseNTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> parTraverseN(-1, (Integer i) -> success(i), List.of(1)))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  @SuppressWarnings("NullAway")
+  void rejectsNullArgumentsWhenTheProgramIsCreated() {
+    Function<Integer, Program<Void, Void, Integer>> function = Program::success;
+    // with an empty collection too, where the executor and the function are never used
+    assertThatThrownBy(() -> parTraverseN(null, 2, function, List.of()))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> parTraverseN(2, null, List.<Integer>of()))
+        .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> parTraverseN(2, function, null))
+        .isInstanceOf(NullPointerException.class);
   }
 
   @Test

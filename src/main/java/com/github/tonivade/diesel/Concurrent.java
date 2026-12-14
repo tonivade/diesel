@@ -482,6 +482,7 @@ public final class Concurrent {
    * @param <R> the type of the result
    * @return a new program representing the parallel computation with sequenced results
    * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
    */
   public static <S, E, T, R> Program<S, E, Collection<R>> parTraverseN(
       int n, Function<? super T, ? extends Program<S, E, R>> function, Collection<T> values) {
@@ -506,6 +507,7 @@ public final class Concurrent {
    * @param <R> the type of the result
    * @return a new program representing the parallel computation with sequenced results
    * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
    */
   public static <S, E, T, R> Program<S, E, Collection<R>> parTraverseN(
       Executor executor, int n, Function<? super T, ? extends Program<S, E, R>> function,
@@ -553,6 +555,7 @@ public final class Concurrent {
    * @param <T> the type of the input values
    * @param <R> the type of the result
    * @return a new program representing the parallel computation with sequenced results
+   * @throws NullPointerException if any argument is {@code null}
    * @see #parTraverseN(int, Function, Collection)
    */
   public static <S, E, T, R> Program<S, E, Collection<R>> parTraverse(
@@ -572,6 +575,7 @@ public final class Concurrent {
    * @param <T> the type of the input values
    * @param <R> the type of the result
    * @return a new program representing the parallel computation with sequenced results
+   * @throws NullPointerException if any argument is {@code null}
    */
   public static <S, E, T, R> Program<S, E, Collection<R>> parTraverse(
       Executor executor, Function<? super T, ? extends Program<S, E, R>> function,
@@ -596,6 +600,7 @@ public final class Concurrent {
    * @param <T> the type of the result
    * @return a new program representing the parallel computation with sequenced results
    * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
    */
   public static <S, E, T> Program<S, E, Collection<T>> parSequenceN(
       int n, Collection<? extends Program<S, E, T>> programs) {
@@ -614,6 +619,7 @@ public final class Concurrent {
    * @param <T> the type of the result
    * @return a new program representing the parallel computation with sequenced results
    * @throws IllegalArgumentException if {@code n} is not greater than zero
+   * @throws NullPointerException if any argument is {@code null}
    */
   public static <S, E, T> Program<S, E, Collection<T>> parSequenceN(
       Executor executor, int n, Collection<? extends Program<S, E, T>> programs) {
