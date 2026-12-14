@@ -763,8 +763,8 @@ class SourceTest {
     @Test
     void readFile() {
       assertEquals(
-          impureReadFile("LICENSE"),
-          readFileLazy("LICENSE").evalOrElseThrow());
+          impureReadFile("../LICENSE"),
+          readFileLazy("../LICENSE").evalOrElseThrow());
     }
 
     private Program<Void, Throwable, String> readFileLazy(String file) {

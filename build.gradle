@@ -2,128 +2,144 @@
 // Distributed under the terms of the MIT License
 
 plugins {
-  id 'java-library'
-  id 'jacoco'
-  id 'maven-publish'
-  id 'signing'
-  alias(libs.plugins.errorprone)
+  id 'base'
+  id 'jacoco-report-aggregation'
+  id 'test-report-aggregation'
+  alias(libs.plugins.errorprone) apply false
   alias(libs.plugins.nexus)
 }
 
-group = 'com.github.tonivade'
-
-repositories {
-  mavenLocal()
-  mavenCentral()
-}
-
-java {
-  toolchain {
-    languageVersion = JavaLanguageVersion.of(25)
-  }
-  withJavadocJar()
-  withSourcesJar()
-}
-
-jacoco {
-  toolVersion = '0.8.14'
-}
-
-tasks.withType(JavaCompile) {
-  options.compilerArgs << '-Xlint:all'
-  options.release = 25
-  options.errorprone {
-    check("NullAway", net.ltgt.gradle.errorprone.CheckSeverity.ERROR)
-    option("NullAway:AnnotatedPackages", "com.github.tonivade.diesel")
-    option("NullAway:SuggestSuppressions", "true")
-  }
-}
-
 dependencies {
-  errorprone(libs.errorprone)
-  errorprone(libs.nullaway)
-
-  api(libs.jspecify)
-  implementation(libs.javapoet)
-  api(libs.purefunAnnotation)
-  implementation(libs.pcollections)
-
-  testImplementation(libs.assertj)
-  testImplementation(platform(libs.junitBom))
-  testImplementation(libs.junitJupiter)
-  testRuntimeOnly(libs.junitLauncher)
-  testImplementation(libs.mockitoCore)
-  testImplementation(libs.mockitoJunit)
-  testImplementation(libs.compileTesting)
-}
-
-test {
-  useJUnitPlatform()
-
-  jvmArgs([
-    '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED',
-    '--add-opens=jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED',
-    '--add-opens=jdk.compiler/com.sun.tools.javac.main=ALL-UNNAMED',
-    '--add-exports=jdk.compiler/com.sun.tools.javac.file=ALL-UNNAMED',
-    '--add-exports=jdk.compiler/com.sun.tools.javac.parser=ALL-UNNAMED',
-    '--add-exports=jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED'])
-}
-
-jacocoTestReport {
-  reports {
-    xml.required = true
-    html.required = true
-    xml.outputLocation = layout.buildDirectory.file("reports/jacoco/report.xml")
+  subprojects.forEach {
+    jacocoAggregation it
+    testReportAggregation it
   }
 }
 
-publishing {
-  publications {
-    mavenJava(MavenPublication) {
+reporting {
+  reports {
+    testCodeCoverageReport(JacocoCoverageReport) { 
+      testSuiteName = "test"
+    }
+    testAggregateTestReport(AggregateTestReport) { 
+      testSuiteName = "test"
+    }
+  }
+}
 
-      from components.java
+tasks.named('check') {
+  dependsOn tasks.named('testCodeCoverageReport', JacocoReport) 
+  dependsOn tasks.named('testAggregateTestReport', TestReport) 
+}
 
-      pom {
-        name = 'Diesel'
-        description = 'Domain Specific Language Library'
-        url = 'https://github.com/tonivade/diesel'
-        inceptionYear = '2025'
+allprojects {
+  group = 'com.github.tonivade'
+  version = project.version
 
-        scm {
+  repositories {
+    mavenLocal()
+    mavenCentral()
+  }
+}
+
+subprojects {
+  apply plugin: 'java-library'
+  apply plugin: 'jacoco'
+  apply plugin: 'maven-publish'
+  apply plugin: 'signing'
+  apply plugin: 'net.ltgt.errorprone'
+
+  java {
+    toolchain {
+      languageVersion = JavaLanguageVersion.of(25)
+    }
+    withJavadocJar()
+    withSourcesJar()
+  }
+
+  jacoco {
+    toolVersion = '0.8.16'
+  }
+
+  tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs << '-Xlint:all'
+    options.release = 25
+
+    options.errorprone {
+      check("NullAway", net.ltgt.gradle.errorprone.CheckSeverity.ERROR)
+      option("NullAway:AnnotatedPackages", "com.github.tonivade.diesel")
+      option("NullAway:SuggestSuppressions", "true")
+    }
+  }
+
+  dependencies {
+    errorprone(libs.errorprone)
+    errorprone(libs.nullaway)
+
+    testImplementation(libs.assertj)
+    testImplementation(platform(libs.junitBom))
+    testImplementation(libs.junitJupiter)
+    testRuntimeOnly(libs.junitLauncher)
+    testImplementation(libs.mockitoCore)
+    testImplementation(libs.mockitoJunit)
+  }
+
+  test {
+    useJUnitPlatform()
+  }
+
+  jacocoTestReport {
+    reports {
+      xml.required = true
+      html.required = true
+      xml.outputLocation = layout.buildDirectory.file("reports/jacoco/report.xml")
+    }
+  }
+
+  publishing {
+    publications {
+      mavenJava(MavenPublication) {
+        from components.java
+
+        pom {
           url = 'https://github.com/tonivade/diesel'
-          connection = 'scm:https://github.com/tonivade/diesel.git'
-          developerConnection = 'scm:git://github.com/tonivade/diesel.git'
-        }
+          inceptionYear = '2025'
 
-        licenses {
-          license {
-            name = 'The MIT License (MIT)'
-            url = 'https://github.com/tonivade/diesel/blob/master/LICENSE'
-            distribution = 'repo'
+          scm {
+            url = 'https://github.com/tonivade/diesel'
+            connection = 'scm:https://github.com/tonivade/diesel.git'
+            developerConnection = 'scm:git://github.com/tonivade/diesel.git'
           }
-        }
 
-        developers {
-          developer {
-            id = 'tonivade'
-            name = 'Antonio Muñoz'
-            email = 'me@tonivade.es'
+          licenses {
+            license {
+              name = 'The MIT License (MIT)'
+              url = 'https://github.com/tonivade/diesel/blob/master/LICENSE'
+              distribution = 'repo'
+            }
+          }
+
+          developers {
+            developer {
+              id = 'tonivade'
+              name = 'Antonio Muñoz'
+              email = 'me@tonivade.es'
+            }
           }
         }
       }
     }
   }
-}
 
-def isReleaseVersion = !version.endsWith("SNAPSHOT")
+  signing {
+    def signingKey = providers.gradleProperty("signingKey")
+    def signingPassword = providers.gradleProperty("signingPassword")
 
-signing {
-  def signingKey = providers.gradleProperty("signingKey")
-  def signingPassword = providers.gradleProperty("signingPassword")
-  useInMemoryPgpKeys(signingKey.orNull, signingPassword.orNull)
-  
-  if (isReleaseVersion) {
-    sign publishing.publications.mavenJava
+    useInMemoryPgpKeys(signingKey.orNull, signingPassword.orNull)
+
+    if (!version.endsWith("SNAPSHOT")) {
+      sign publishing.publications.mavenJava
+    }
   }
 }
 

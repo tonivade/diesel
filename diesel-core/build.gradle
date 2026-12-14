@@ -1,0 +1,21 @@
+description = 'Diesel - Domain Specific Language Library'
+
+publishing {
+  publications {
+    mavenJava {
+      artifactId = 'diesel'
+
+      pom {
+        name = 'Diesel'
+        description = 'Domain Specific Language Library'
+      }
+    }
+  }
+}
+
+dependencies {
+  api(libs.jspecify)
+  api(libs.purefunAnnotation)
+
+  implementation(libs.pcollections)
+}
