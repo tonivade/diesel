@@ -40,8 +40,11 @@ interface Game {
         Ref.make(0),
         reference -> pipe(
             local(prompt("Do you want to play a game? (Y/y)"), GameContext::console),
-            branch(answer -> answer.equalsIgnoreCase("y"),
-                _ -> pipe(local(randomNumber(reference), GameContext::random), _ -> loop(reference)),
+            branch(
+                answer -> answer.equalsIgnoreCase("y"),
+                _ -> pipe(
+                    local(randomNumber(reference), GameContext::random),
+                    _ -> local(loop(reference), GameContext::console)),
                 _ -> local(writeLine("Bye!"), GameContext::console)
                 )
             )
@@ -55,12 +58,12 @@ interface Game {
       );
   }
 
-  static Program<GameContext, GameError, Unit> loop(Ref<Integer> reference) {
+  static Program<Console.Service, GameError, Unit> loop(Ref<Integer> reference) {
     return pipe(
-        local(readNumber(), GameContext::console),
+        readNumber(),
         n -> checkNumber(reference, n),
         branch(
-            () -> local(writeLine("YOU WIN!!"), GameContext::console),
+            () -> writeLine("YOU WIN!!"),
             () -> loop(reference)
           )
       );
