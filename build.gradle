@@ -2,8 +2,34 @@
 // Distributed under the terms of the MIT License
 
 plugins {
+  id 'base'
+  id 'jacoco-report-aggregation'
+  id 'test-report-aggregation'
   alias(libs.plugins.errorprone) apply false
   alias(libs.plugins.nexus)
+}
+
+dependencies {
+  subprojects.forEach {
+    jacocoAggregation it
+    testReportAggregation it
+  }
+}
+
+reporting {
+  reports {
+    testCodeCoverageReport(JacocoCoverageReport) { 
+      testSuiteName = "test"
+    }
+    testAggregateTestReport(AggregateTestReport) { 
+      testSuiteName = "test"
+    }
+  }
+}
+
+tasks.named('check') {
+  dependsOn tasks.named('testCodeCoverageReport', JacocoReport) 
+  dependsOn tasks.named('testAggregateTestReport', TestReport) 
 }
 
 allprojects {
