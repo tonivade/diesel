@@ -12,6 +12,7 @@ import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.suspend;
 import static com.github.tonivade.diesel.Program.task;
 import static com.github.tonivade.diesel.Program.unit;
+import static java.util.Objects.requireNonNull;
 import static java.util.function.Function.identity;
 
 import com.github.tonivade.diesel.function.Finisher2;
@@ -509,6 +510,9 @@ public final class Concurrent {
   public static <S, E, T, R> Program<S, E, Collection<R>> parTraverseN(
       Executor executor, int n, Function<? super T, ? extends Program<S, E, R>> function,
       Collection<T> values) {
+    requireNonNull(executor);
+    requireNonNull(function);
+    requireNonNull(values);
     if (n <= 0) {
       throw new IllegalArgumentException("n must be greater than zero");
     }
