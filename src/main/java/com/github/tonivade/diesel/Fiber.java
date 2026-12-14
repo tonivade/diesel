@@ -175,13 +175,6 @@ public final class Fiber<E, T> {
   }
 
   /**
-   * Waits, fail-fast, for all the fibers and collects their results in order.
-   */
-  static <S, E, T> Program<S, E, Collection<T>> sequence(Collection<Fiber<E, T>> fibers) {
-    return joinAll(fibers, () -> Result.sequence(fibers.stream().map(Fiber::resultNow).toList()));
-  }
-
-  /**
    * Waits for the first fiber that succeeds and cancels the others. It fails only if all of them
    * fail.
    */

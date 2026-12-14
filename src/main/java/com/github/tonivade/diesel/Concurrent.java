@@ -453,11 +453,8 @@ public final class Concurrent {
    */
   public static <S, E, T> Program<S, E, Collection<T>> parSequence(
       Executor executor, Collection<? extends Program<S, E, T>> programs) {
-    if (programs.isEmpty()) {
-      return success(List.of());
-    }
-
-    return forkAllAndThen(executor, programs, Fiber::sequence);
+    // one worker for each program, all of them at the same time
+    return parTraverse(executor, identity(), programs);
   }
 
   /**
