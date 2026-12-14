@@ -76,6 +76,9 @@ public final class Fiber<E, T> {
    * <p>It doesn't fail, whatever the outcome of the program, even if it had already finished, so
    * its error type can be any.
    *
+   * <p>If called from within the program itself (e.g., via a fork or a finalizer), it returns
+   * immediately without waiting, because the program cannot stop until the caller has finished.
+   *
    * @param <S> the type of the state
    * @param <F> the type of the error, which never happens
    * @return a program that cancels the fiber and waits for it
