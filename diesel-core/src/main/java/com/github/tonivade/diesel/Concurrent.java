@@ -537,9 +537,8 @@ public final class Concurrent {
    * virtual threads, all of them at the same time, and sequences their results into a single
    * program containing a collection of success values, in the order of the values.
    *
-   * <p>Like {@code parSequence(traverse(function, values))}, but the function is only called
-   * when the program runs, and for each value when its program starts, not for all of them when
-   * the program is created.
+   * <p>Like {@link Combine#traverse(Function, Collection)}, but in parallel: the function is also
+   * called only when the program runs, for each value when its program starts.
    *
    * <p>
    * The execution is fail-fast: as soon as any program fails, the remaining programs are

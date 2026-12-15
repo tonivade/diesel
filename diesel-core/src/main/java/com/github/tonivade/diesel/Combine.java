@@ -29,7 +29,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import org.pcollections.PSequence;
+import org.pcollections.PVector;
 import org.pcollections.TreePVector;
 
 /**
@@ -864,8 +864,15 @@ public final class Combine {
    * Traverses a collection of values, applying the provided function to each value
    * and sequencing the results into a single program containing a collection of success values.
    *
+   * <p>The function is called when the program is evaluated, with each value once the program of
+   * the previous one has finished. If one fails, the function isn't called with the rest. An
+   * exception thrown by the function is like one raised by its program.
+   *
+   * <p>The values are copied when the program is created, so later changes in the collection are
+   * not seen.
+   *
    * @param function the function used to map each value to a program
-   * @param values the values to be traversed
+   * @param values the values to be traversed, not {@code null}
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @param <T> the type of the input values
@@ -882,8 +889,15 @@ public final class Combine {
    * Traverses a collection of values, applying the provided function to each value
    * and sequencing the results into a single program containing a collection of success values.
    *
+   * <p>The function is called when the program is evaluated, with each value once the program of
+   * the previous one has finished. If one fails, the function isn't called with the rest. An
+   * exception thrown by the function is like one raised by its program.
+   *
+   * <p>The values are copied when the program is created, so later changes in the collection are
+   * not seen.
+   *
    * @param function the function used to map each value to a program
-   * @param values the values to be traversed
+   * @param values the values to be traversed, not {@code null}
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @param <T> the type of the input values
@@ -892,12 +906,9 @@ public final class Combine {
    */
   public static <S, E, T, R> Program<S, E, Collection<R>> traverse(
       Function<? super T, ? extends Program<S, E, R>> function, Collection<T> values) {
-    // the accumulator is created on each evaluation, so the program can be evaluated more than once
-    Program<S, E, PSequence<R>> acc = success(TreePVector.empty());
-    for (T t : values) {
-      acc = append(acc, function.apply(t));
-    }
-    return acc.map(identity());
+    requireNonNull(function);
+    var inputs = List.copyOf(values);
+    return suspend(() -> traverseFrom(function, inputs, 0, TreePVector.empty()));
   }
 
   /**
@@ -1267,8 +1278,16 @@ public final class Combine {
         ));
   }
 
-  private static <S, E, R> Program<S, E, PSequence<R>> append(Program<S, E, PSequence<R>> acc, Program<S, E, R> value) {
-    return zip(acc, value, PSequence::plus);
+  // the recursion is the last step of each program, so it doesn't grow the stack. The results are
+  // immutable and passed along, so the program can be evaluated more than once
+  private static <S, E, T, R> Program<S, E, Collection<R>> traverseFrom(
+      Function<? super T, ? extends Program<S, E, R>> function, List<T> inputs, int index, PVector<R> results) {
+    if (index == inputs.size()) {
+      return success(results);
+    }
+    return pipe(
+        function.apply(inputs.get(index)),
+        result -> traverseFrom(function, inputs, index + 1, results.plus(result)));
   }
 
   static <S, E, T extends AutoCloseable> Program<S, E, Unit> close(T resource) {
