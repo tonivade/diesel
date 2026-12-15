@@ -21,7 +21,6 @@ import java.util.Optional;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -206,10 +205,14 @@ public final class Fiber<E, T> {
   }
 
   /**
-   * Waits for the work, cancelling it when the timer expires first.
+   * Waits for the work, cancelling it when the timer expires first, and then continues with
+   * {@code onTimeout}.
    */
-  static <S, E, T> Program<S, E, T> timeout(Fiber<E, T> work, Delay delay) {
-    return Program.join(timeoutFuture(work.future(), delay));
+  static <S, E, T> Program<S, E, T> timeout(
+      Fiber<E, T> work, Delay delay, Program<S, E, T> onTimeout) {
+    // the program to continue with runs where the caller waits, not on the thread of the scheduler
+    return Program.<S, E, Program<S, E, T>>join(timeoutFuture(work.future(), delay, onTimeout))
+        .flatMap(identity());
   }
 
   private static <E> List<CompletableFuture<? extends Result<E, ?>>> futures(
@@ -221,11 +224,11 @@ public final class Fiber<E, T> {
     return fibers.stream().<CompletableFuture<Result<E, T>>>map(Fiber::future).toList();
   }
 
-  private static <E, T> CompletableFuture<Result<E, T>> timeoutFuture(
-      CompletableFuture<Result<E, T>> work, Delay delay) {
+  private static <S, E, T> CompletableFuture<Result<E, Program<S, E, T>>> timeoutFuture(
+      CompletableFuture<Result<E, T>> work, Delay delay, Program<S, E, T> onTimeout) {
 
     var timedOut = new AtomicBoolean();
-    var result = new CompletableFuture<Result<E, T>>();
+    var result = new CompletableFuture<Result<E, Program<S, E, T>>>();
 
     var timer = DelayScheduler.schedule(delay, () -> {
       if (!work.isDone()) {
@@ -241,9 +244,9 @@ public final class Fiber<E, T> {
 
       if (error == null) {
         // even if the timer expired: a value that was already produced must not be lost
-        result.complete(value);
+        result.complete(value.map(Program::success));
       } else if (timedOut.get() && isCancellation(error)) {
-        result.completeExceptionally(new TimeoutException());
+        result.complete(Result.success(onTimeout));
       } else {
         result.completeExceptionally(error);
       }

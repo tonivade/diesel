@@ -51,6 +51,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
@@ -255,6 +256,68 @@ class ProgramTest {
 
     // the cancellation arrives while it runs and has no step left to stop it: its result is not lost
     assertThat(program.evalOrElseThrow()).isEqualTo("done");
+  }
+
+  @Test
+  void timeoutFailFailsWithTheErrorOnceTheProgramHasStopped() {
+    var released = new AtomicBoolean();
+    Program<Void, String, Integer> program = Program.<Void, String, Integer>never()
+        .ensuring(task(() -> released.set(true)))
+        // the program has started once the delay of the timeout expires
+        .timeoutFail(Delay.ofMillis(100), () -> "timeout");
+
+    assertThat(program.eval()).isEqualTo(Result.failure("timeout"));
+    assertThat(released).isTrue();
+  }
+
+  @Test
+  void timeoutFailCanBeRetried() {
+    var attempts = new AtomicInteger();
+    Program<Void, String, Integer> program = Program.<Void, String, Integer>suspend(
+            () -> attempts.incrementAndGet() < 3 ? never() : success(10))
+        .timeoutFail(Delay.ofMillis(200), () -> "timeout")
+        .retry(3);
+
+    assertThat(program.eval()).isEqualTo(Result.success(10));
+    assertThat(attempts).hasValue(3);
+  }
+
+  @Test
+  void timeoutFailKeepsTheResultOfTheProgram() {
+    var errors = new AtomicInteger();
+    Supplier<String> error = () -> "timeout " + errors.incrementAndGet();
+
+    assertThat(Program.<Void, String, Integer>success(10).timeoutFail(Delay.ofSeconds(10), error).eval())
+        .isEqualTo(Result.success(10));
+    assertThat(Program.<Void, String, Integer>failure("error").timeoutFail(Delay.ofSeconds(10), error).eval())
+        .isEqualTo(Result.failure("error"));
+    assertThat(errors).hasValue(0);
+  }
+
+  @Test
+  void timeoutFailDoesNotReplaceATimeoutExceptionOfTheProgram() {
+    Program<Void, String, Integer> program = Program.<Void, String, Integer>never()
+        .timeout(Delay.ofMillis(50))
+        .timeoutFail(Delay.ofSeconds(10), () -> "timeout");
+
+    assertThatThrownBy(program::eval).isInstanceOf(TimeoutException.class);
+  }
+
+  @Test
+  void timeoutFailWithoutDelayDoesNotRunTheProgram() {
+    var executed = new AtomicBoolean();
+    Program<Void, String, Unit> program = Program.<Void, String>task(() -> executed.set(true))
+        .timeoutFail(Delay.ZERO, () -> "timeout");
+
+    assertThat(program.eval()).isEqualTo(Result.failure("timeout"));
+    assertThat(executed).isFalse();
+  }
+
+  @Test
+  void timeoutFailWithMaxDelayReturnsTheSameProgram() {
+    Program<Void, String, Integer> program = success(10);
+
+    assertThat(program.timeoutFail(Delay.MAX, () -> "timeout")).isSameAs(program);
   }
 
   @Test

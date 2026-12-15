@@ -30,7 +30,6 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
@@ -1383,9 +1382,9 @@ public final class Concurrent {
   }
 
   static <S, E, T> Program<S, E, T> timeout(
-      Program<S, E, T> program, Delay delay, Executor executor) {
+      Program<S, E, T> program, Delay delay, Program<S, E, T> onTimeout, Executor executor) {
     if (delay.isZero()) {
-      return raise(TimeoutException::new);
+      return onTimeout;
     }
     if (delay.isMax()) {
       return program;
@@ -1393,7 +1392,7 @@ public final class Concurrent {
 
     return pipe(
         fork(program, executor),
-        work -> Fiber.timeout(work, delay));
+        work -> Fiber.timeout(work, delay, onTimeout));
   }
 
   /**

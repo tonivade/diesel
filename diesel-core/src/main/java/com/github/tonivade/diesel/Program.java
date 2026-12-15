@@ -1360,7 +1360,49 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * @return a new program representing the computation with timeout
    */
   default Program<S, E, T> timeout(Delay delay, Executor executor) {
-    return Concurrent.timeout(this, delay, executor);
+    return Concurrent.timeout(this, delay, raise(TimeoutException::new), executor);
+  }
+
+  /**
+   * Adds a timeout to the program, like {@link #timeout(Delay)}, but if it expires the resulting
+   * program fails with the given error instead of raising a {@link TimeoutException}.
+   *
+   * <p>As it's a failure of type {@code E}, it can be handled like any other, for example with
+   * {@link #retry(int)}, which doesn't retry exceptions:
+   *
+   * <pre>{@code
+   * request.timeoutFail(Delay.ofSeconds(1), RequestTimeout::new).retry(3)
+   * }</pre>
+   *
+   * <p>Only the expiration of this timeout is replaced: a {@link TimeoutException} raised by the
+   * program itself, like by a {@code timeout} inside it, goes on as it is.
+   *
+   * @param delay the delay of the timeout
+   * @param error supplies the error, only called if the timeout expires
+   * @return a new program representing the computation with timeout
+   */
+  default Program<S, E, T> timeoutFail(Delay delay, Supplier<? extends E> error) {
+    return timeoutFail(delay, error, Concurrent.DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Adds a timeout to the program, like {@link #timeout(Delay, Executor)}, but if it expires the
+   * resulting program fails with the given error instead of raising a {@link TimeoutException}.
+   *
+   * <p>If the delay is {@link Delay#ZERO}, it fails with the error without running the program at
+   * all. If the delay is {@link Delay#MAX}, there is no timeout: it returns the original program
+   * untouched.
+   *
+   * @param delay the delay of the timeout
+   * @param error supplies the error, only called if the timeout expires
+   * @param executor the executor used to run the program
+   * @return a new program representing the computation with timeout
+   * @see #timeoutFail(Delay, Supplier)
+   */
+  default Program<S, E, T> timeoutFail(
+      Delay delay, Supplier<? extends E> error, Executor executor) {
+    requireNonNull(error);
+    return Concurrent.timeout(this, delay, suspend(() -> failure(error.get())), executor);
   }
 
   /**
