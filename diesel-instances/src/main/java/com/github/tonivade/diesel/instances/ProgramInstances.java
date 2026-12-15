@@ -16,37 +16,37 @@ import com.github.tonivade.purefun.typeclasses.Selective;
 public class ProgramInstances {
 
   @SuppressWarnings("unchecked")
-  static <S, E> Functor<Program<S, E, ?>> functor() {
+  public static <S, E> Functor<Program<S, E, ?>> functor() {
     return (ProgramFunctor<S, E>) ProgramFunctor.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S, E> Applicative<Program<S, E, ?>> applicative() {
+  public static <S, E> Applicative<Program<S, E, ?>> applicative() {
     return (ProgramApplicative<S, E>) ProgramApplicative.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S, E> ApplicativeError<Program<S, E, ?>, E> applicativeError() {
+  public static <S, E> ApplicativeError<Program<S, E, ?>, E> applicativeError() {
     return (ProgramMonadError<S, E>) ProgramMonadError.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S, E> Selective<Program<S, E, ?>> selective() {
+  public static <S, E> Selective<Program<S, E, ?>> selective() {
     return (ProgramMonad<S, E>) ProgramMonad.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S, E> Monad<Program<S, E, ?>> monad() {
+  public static <S, E> Monad<Program<S, E, ?>> monad() {
     return (ProgramMonad<S, E>) ProgramMonad.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S, E> MonadError<Program<S, E, ?>, E> monadError() {
+  public static <S, E> MonadError<Program<S, E, ?>, E> monadError() {
     return (ProgramMonadError<S, E>) ProgramMonadError.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
-  static <S> MonadThrow<Program<S, Throwable, ?>> monadThrow() {
+  public static <S> MonadThrow<Program<S, Throwable, ?>> monadThrow() {
     return (ProgramMonadThrow<S>) ProgramMonadThrow.INSTANCE;
   }
 }
