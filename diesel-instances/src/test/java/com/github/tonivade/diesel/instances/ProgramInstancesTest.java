@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
+ * Distributed under the terms of the MIT License
+ */
 package com.github.tonivade.diesel.instances;
 
 import com.github.tonivade.diesel.Program;
