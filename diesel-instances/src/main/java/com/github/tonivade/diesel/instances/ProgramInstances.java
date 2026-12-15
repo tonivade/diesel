@@ -17,17 +17,12 @@ public class ProgramInstances {
 
   @SuppressWarnings("unchecked")
   public static <S, E> Functor<Program<S, E, ?>> functor() {
-    return (ProgramFunctor<S, E>) ProgramFunctor.INSTANCE;
+    return (ProgramMonad<S, E>) ProgramMonad.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
   public static <S, E> Applicative<Program<S, E, ?>> applicative() {
-    return (ProgramApplicative<S, E>) ProgramApplicative.INSTANCE;
-  }
-
-  @SuppressWarnings("unchecked")
-  public static <S, E> ApplicativeError<Program<S, E, ?>, E> applicativeError() {
-    return (ProgramMonadError<S, E>) ProgramMonadError.INSTANCE;
+    return (ProgramMonad<S, E>) ProgramMonad.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")
@@ -38,6 +33,11 @@ public class ProgramInstances {
   @SuppressWarnings("unchecked")
   public static <S, E> Monad<Program<S, E, ?>> monad() {
     return (ProgramMonad<S, E>) ProgramMonad.INSTANCE;
+  }
+
+  @SuppressWarnings("unchecked")
+  public static <S, E> ApplicativeError<Program<S, E, ?>, E> applicativeError() {
+    return (ProgramMonadError<S, E>) ProgramMonadError.INSTANCE;
   }
 
   @SuppressWarnings("unchecked")

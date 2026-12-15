@@ -9,9 +9,14 @@ import com.github.tonivade.purefun.Kind;
 import com.github.tonivade.purefun.core.Function1;
 import com.github.tonivade.purefun.typeclasses.Monad;
 
-class ProgramMonad<S, E> extends ProgramApplicative<S, E> implements Monad<Program<S, E, ?>> {
+class ProgramMonad<S, E> implements Monad<Program<S, E, ?>> {
 
   static final ProgramMonad<?, ?> INSTANCE = new ProgramMonad<>();
+
+  @Override
+  public <T> Program<S, E, T> pure(T value) {
+    return Program.success(value);
+  }
 
   @Override
   public <T, R> Program<S, E, R> flatMap(Kind<Program<S, E, ?>, ? extends T> value,
