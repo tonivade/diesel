@@ -383,6 +383,21 @@ var result = parZip(
 
 Choose an executor appropriate to the work. Virtual threads are a good default for blocking I/O; a bounded platform-thread pool may be more appropriate for CPU-bound work or when you need an explicit concurrency limit.
 
+> [!WARNING]
+> A program that waits keeps its thread while it waits. If a program running on a bounded pool waits for other programs on **the same pool**, every thread can end up waiting for work that is still queued, and nothing finishes. It happens when parallelism is nested, with `join`, `parZip`, `timeout`, or any other operation that forks and waits:
+>
+> ```java
+> Executor pool = Executors.newFixedThreadPool(1);
+>
+> // blocks forever: the fork keeps the only thread while it waits for the programs of parZip
+> pipe(
+>     fork(parZip(first(), second(), (a, b) -> combine(a, b), pool), pool),
+>     fiber -> fiber.join()
+> );
+> ```
+>
+> A bigger pool only makes it less likely. Use the bounded pool just for the innermost programs, which don't wait for others, and the default virtual threads for the ones that do. To limit concurrency without a bounded pool, use a [`Semaphore`](#semaphores-semaphore).
+
 ## Supervised background work
 
 A normal `fork()` from a program that runs in a fiber creates a child fiber whose lifetime is linked to that program: when it finishes or is cancelled, the child is cancelled too. Use `Supervisor` when background work must be allowed to outlive the request or program that started it, while still having an explicit owner responsible for shutting it down.
