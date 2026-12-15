@@ -37,11 +37,6 @@ import org.pcollections.TreePVector;
 public sealed interface Result<F, S> {
 
   /**
-   * A successful result with no meaningful value.
-   */
-  Result<?, Unit> UNIT = success(Unit.unit());
-
-  /**
    * Returns a result representing a successful operation with no meaningful value.
    *
    * @param <F> The type of the failure value.
@@ -49,7 +44,7 @@ public sealed interface Result<F, S> {
    */
   @SuppressWarnings("unchecked")
   static <F> Result<F, Unit> unit() {
-    return (Result<F, Unit>) UNIT;
+    return (Result<F, Unit>) Success.UNIT;
   }
 
   /**
@@ -431,6 +426,10 @@ public sealed interface Result<F, S> {
    */
   record Success<F, S>(S value) implements Result<F, S> {
 
+    // not a constant of Result: initializing Result would initialize Success, which needs Result
+    // initialized first, and two threads starting from each side would wait for each other forever
+    private static final Result<?, Unit> UNIT = new Success<>(Unit.unit());
+
     /**
      * Creates a success, rejecting null.
      *
@@ -552,11 +551,14 @@ public sealed interface Result<F, S> {
   /**
    * Returns the success value of this result, throwing a NoSuchElementException if this is a failure.
    *
+   * <p>The exception has the error in its message and, if the error is a {@link Throwable}, also as its cause.
+   *
    * @return The success value of this result.
    * @throws NoSuchElementException If this is a failure.
    */
   default S getOrElseThrow() {
-    return getOrElseThrow(_ -> new NoSuchElementException());
+    return getOrElseThrow(error -> new NoSuchElementException(
+        "result is a failure: " + error, error instanceof Throwable cause ? cause : null));
   }
 
   /**

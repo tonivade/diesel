@@ -152,7 +152,7 @@ interface Weather {
   static Program<WeatherContext, WeatherError, Unit> hostAndPort() {
     return pipe(
         readConfig(),
-        config -> writeLine("conecting to " + config)
+        config -> writeLine("connecting to " + config)
       );
   }
 

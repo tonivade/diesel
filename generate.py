@@ -185,7 +185,7 @@ public static <S, E, {% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, 
 """)
 
 for i in range(2, 10):
-  with open(f"src/main/java/com/github/tonivade/diesel/function/Finisher{i}.java", 'w') as file:
+  with open(f"diesel-core/src/main/java/com/github/tonivade/diesel/function/Finisher{i}.java", 'w') as file:
     file.write(finisher_template.render(value=i))
 
 print(">>>> result zip")

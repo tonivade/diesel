@@ -915,9 +915,41 @@ class QueueTest {
     assertThat(consumed).hasSize(3_000 - timedOut.size());
   }
 
+  @RepeatedTest(10)
+  @Timeout(value = 30, unit = TimeUnit.SECONDS)
+  void aTimedOutTakeNeverLosesAnElement() {
+    var queue = Queue.<Integer>unbounded();
+    var consumed = new ConcurrentLinkedQueue<Integer>();
+
+    // paced, so the takes have to wait and some are cancelled just when they get their value
+    Program<Void, Void, Unit> producer = IntStream.range(0, 5_000).boxed()
+        .map(i -> delayed(Delay.ofNanos(20_000), queue.<Void, Void>offer(i)))
+        .reduce(unit(), Program::andThen);
+
+    parAll(
+        pipe(producer, _ -> queue.close()),
+        takeWithTimeoutUntilClosed(queue, consumed)).evalOrElseThrow();
+
+    // a take that timed out must leave its value in the queue, for the next one
+    assertThat(consumed).containsExactlyElementsOf(range(0, 5_000));
+  }
+
   // ---------------------------------------------------------------------------------------------
   // helpers
   // ---------------------------------------------------------------------------------------------
+
+  private static Program<Void, Void, Unit> takeWithTimeoutUntilClosed(
+      Queue<Integer> queue, ConcurrentLinkedQueue<Integer> consumed) {
+    return queue.<Void, Void>take()
+        .timeout(Delay.ofNanos(20_000))
+        .flatMap(value -> Program.<Void, Void>task(() -> consumed.add(value)).map(_ -> true))
+        .catchAll(error -> switch (error) {
+          case TimeoutException _ -> success(true);
+          case QueueClosedException _ -> success(false);
+          default -> raise(() -> error);
+        })
+        .flatMap(more -> more ? takeWithTimeoutUntilClosed(queue, consumed) : unit());
+  }
 
   private static List<Integer> range(int from, int to) {
     return IntStream.range(from, to).boxed().toList();

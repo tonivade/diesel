@@ -197,8 +197,8 @@ public interface Schedule<S, I> {
    *
    * <p>The value of factor must be greater than 0.
    * <ul>
-   * <li>with a factor &gt; 0 and  &lt; 1, the delay will decrese with retries
-   * <li>with a factor equals to 1, the delay will always the same
+   * <li>with a factor &gt; 0 and  &lt; 1, the delay will decrease with retries
+   * <li>with a factor equal to 1, the delay will always be the same
    * <li>with a factor &gt; 1, the delay will increase with retries
    * </ul>
    *

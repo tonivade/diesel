@@ -75,7 +75,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
   /**
    * A program that completes successfully with no meaningful value.
    */
-  Program<?, ?, Unit> UNIT = from(Result.UNIT);
+  Program<?, ?, Unit> UNIT = from(Result.unit());
 
   /**
    * Converts a higher-kinded {@link Kind} value back into a {@code Program}.
@@ -652,14 +652,17 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
   /**
    * Evaluates the program without any state and returns the result, throwing an exception if the program fails.
    *
-   * @return the result of evaluating thr program
+   * <p>If the error is a {@link Throwable} it's thrown as it is, otherwise it throws a
+   * {@link NoSuchElementException} with the error in its message.
+   *
+   * @return the result of evaluating the program
    */
   default T evalOrElseThrow() {
     return evalOrElseThrow(e -> {
       if (e instanceof Throwable throwable) {
         return sneakyThrow(throwable);
       }
-      return sneakyThrow(new NoSuchElementException());
+      return sneakyThrow(new NoSuchElementException("program failed with error: " + e));
     });
   }
 

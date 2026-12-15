@@ -38,6 +38,7 @@ import java.io.IOException;
 import java.math.BigInteger;
 import java.time.Duration;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -1328,6 +1329,23 @@ class ProgramTest {
       return success(sum);
     }
     return suspend(() -> safeSum(n - 1, n + sum));
+  }
+
+  @Test
+  void evalOrElseThrowKeepsTheErrorInTheMessage() {
+    Program<Void, String, Integer> program = failure("not found");
+
+    assertThatThrownBy(program::evalOrElseThrow)
+        .isInstanceOf(NoSuchElementException.class)
+        .hasMessage("program failed with error: not found");
+  }
+
+  @Test
+  void evalOrElseThrowThrowsTheErrorIfItIsAnException() {
+    var error = new IOException("not found");
+    Program<Void, IOException, Integer> program = failure(error);
+
+    assertThatThrownBy(program::evalOrElseThrow).isSameAs(error);
   }
 
   static Program<Void, Void, Integer> fib(int n) {

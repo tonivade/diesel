@@ -57,7 +57,7 @@ class ConcurrentTest {
   }
 
   @Test
-  void shouldParallelizeWithSingleThreadExcecutor() {
+  void shouldParallelizeWithSingleThreadExecutor() {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 

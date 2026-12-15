@@ -18,6 +18,8 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
 
+import com.github.tonivade.diesel.Program.Poll;
+
 import java.io.Serial;
 import java.util.NoSuchElementException;
 import java.util.Optional;
@@ -218,22 +220,7 @@ public final class Queue<A> {
    * @return a program that yields the first value, or an empty optional if the queue is closed and empty
    */
   public <S, E> Program<S, E, Optional<A>> takeOrClosed() {
-    return uncancelable(poll -> pipe(
-        newWaiter(),
-        waiter -> pipe(
-            claim(waiter, true),
-            result -> {
-              if (result instanceof Taken<A>(var value, _)) {
-                return success(Optional.of(value));
-              }
-              if (result instanceof TakeClosed) {
-                return success(Optional.empty());
-              }
-              if (result instanceof Waiting) {
-                return onCancel(poll.apply(waiter.get()), releaseTaker(waiter));
-              }
-              return raise(IllegalStateException::new);
-            })));
+    return uncancelable(this::takeWith);
   }
 
   /**
@@ -255,11 +242,12 @@ public final class Queue<A> {
    * @throws QueueClosedException when evaluated, if the queue is closed and empty
    */
   public <S, E> Program<S, E, A> take() {
-    return pipe(
-        takeOrClosed(),
+    // unwrapped inside the region: once the value has left the queue, a cancellation can't lose it
+    return uncancelable(poll -> pipe(
+        takeWith(poll),
         value -> value.isPresent()
             ? success(value.get())
-            : closedError());
+            : closedError()));
   }
 
   /**
@@ -389,6 +377,26 @@ public final class Queue<A> {
   @Override
   public String toString() {
     return "Queue[capacity=%s]".formatted(capacity < Integer.MAX_VALUE ? capacity : "unbounded");
+  }
+
+  // only the wait is cancelable
+  private <S, E> Program<S, E, Optional<A>> takeWith(Poll poll) {
+    return pipe(
+        newWaiter(),
+        waiter -> pipe(
+            claim(waiter, true),
+            result -> {
+              if (result instanceof Taken<A>(var value, _)) {
+                return success(Optional.of(value));
+              }
+              if (result instanceof TakeClosed) {
+                return success(Optional.empty());
+              }
+              if (result instanceof Waiting) {
+                return onCancel(poll.apply(waiter.get()), releaseTaker(waiter));
+              }
+              return raise(IllegalStateException::new);
+            }));
   }
 
   private static <S, E, T> Program<S, E, T> closedError() {

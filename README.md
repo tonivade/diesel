@@ -221,7 +221,7 @@ var greeting = pipe(
 );
 ```
 
-Maybe is clearer in a diagram how `pipe` works:
+Maybe it is clearer in a diagram how `pipe` works:
 
 ```mermaid
 flowchart LR
@@ -248,7 +248,7 @@ var combined = Combine.zip(
 );
 ```
 
-Maybe is clearer in a diagram how `zip` works:
+Maybe it is clearer in a diagram how `zip` works:
 
 ```mermaid
 flowchart LR
