@@ -5,15 +5,16 @@ import com.github.tonivade.diesel.laws.ApplicativeLaws;
 import com.github.tonivade.diesel.laws.FunctorLaws;
 import com.github.tonivade.diesel.laws.MonadLaws;
 import com.github.tonivade.diesel.laws.SelectiveLaws;
+import com.github.tonivade.purefun.Kind;
 
 import org.junit.jupiter.api.Test;
 
 class ProgramInstancesTest {
 
-  final FunctorLaws<Program<Void, Void, ?>> functorLaws = new FunctorLaws<>(p -> Program.toProgram(p).evalOrElseThrow());
-  final ApplicativeLaws<Program<Void, Void, ?>> applicativeLaws = new ApplicativeLaws<>(p -> Program.toProgram(p).evalOrElseThrow());
-  final SelectiveLaws<Program<Void, Void, ?>> selectiveLaws = new SelectiveLaws<>(p -> Program.toProgram(p).evalOrElseThrow());
-  final MonadLaws<Program<Void, Void, ?>> monadLaws = new MonadLaws<>(p -> Program.toProgram(p).evalOrElseThrow());
+  final FunctorLaws<Program<Void, Void, ?>> functorLaws = new FunctorLaws<>(ProgramInstancesTest::eval);
+  final ApplicativeLaws<Program<Void, Void, ?>> applicativeLaws = new ApplicativeLaws<>(ProgramInstancesTest::eval);
+  final SelectiveLaws<Program<Void, Void, ?>> selectiveLaws = new SelectiveLaws<>(ProgramInstancesTest::eval);
+  final MonadLaws<Program<Void, Void, ?>> monadLaws = new MonadLaws<>(ProgramInstancesTest::eval);
 
   @Test
   void shouldVerifyFunctorLaws() {
@@ -33,5 +34,9 @@ class ProgramInstancesTest {
   @Test
   void shouldVerifyMonadLaws() {
     monadLaws.verifyLaws(ProgramInstances.monad());
+  }
+
+  private static Object eval(Kind<Program<Void, Void, ?>, ?> p) {
+    return Program.toProgram(p).evalOrElseThrow();
   }
 }
