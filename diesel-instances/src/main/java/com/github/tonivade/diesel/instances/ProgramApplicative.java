@@ -21,7 +21,7 @@ class ProgramApplicative<S, E> extends ProgramFunctor<S, E> implements Applicati
   @Override
   public <T, R> Program<S, E, R> ap(Kind<Program<S, E, ?>, ? extends T> value,
       Kind<Program<S, E, ?>, ? extends Function1<? super T, ? extends R>> apply) {
-    return Program.toProgram(value)
-        .flatMap(t -> Program.toProgram(apply).map(f -> f.apply(t)));
+    return Program.toProgram(apply)
+        .flatMap(f -> Program.toProgram(value).map(f::apply));
   }
 }
