@@ -7,19 +7,30 @@
 
 A `Program<S, E, T>` describes a computation that uses a context of type `S`, can fail with an error of type `E`, and produces a value of type `T`. Programs are declarative: building a program does not run its effects. Evaluation starts only when you call `eval(...)` or another evaluation method.
 
-## What's new in 0.16
+## What's new in 0.17
 
-Diesel 0.16 makes forks structured, adds two synchronization primitives, and documents the library at the package level.
+Diesel 0.17 moves the annotation processor to its own artifact, adds bounded parallelism, asynchronous evaluation, and local environments, and fixes a data loss in `Queue.take()`.
 
-- **Structured forks (behavior change):** a program that runs in a fiber, like a forked program, a branch of a parallel combinator such as `parZip`, or a supervised program, now owns the forks it starts. When it finishes, for any reason, its forks that are still running are cancelled, and it waits for their finalizers. In 0.15, they were cancelled only when it was cancelled, and could outlive it when it finished normally. A program evaluated directly with `eval()` doesn't run in a fiber, so its forks have no parent and keep running after `eval` returns, as in 0.15; neither do forks started from a finalizer or an uncancelable region.
-- **Daemon forks:** `forkDaemon()` and `forkDaemon(executor)`, also available as `Concurrent.forkDaemon`, start a fork that is not a child of the program that starts it: it runs until it finishes or its fiber is cancelled. Prefer a `Supervisor` when its lifetime must be bounded by a scope.
-- **Supervised programs:** the forks of a supervised program are its children too, so they no longer outlive the supervisor, unless they are forked with `forkDaemon`.
-- **Synchronization:** new `CountDownLatch`, to wait until a number of operations have completed, and `CyclicBarrier`, to make a fixed number of programs wait for each other, again and again. A barrier is broken when a waiting participant is cancelled, and stays broken until `reset()`.
-- **Null safety:** the packages are annotated with JSpecify's `@NullMarked`, and JSpecify is now an `api` dependency, so null-checking tools in your project see the annotations.
-- **Fixes:** `Result.attempt`, `Program.attempt`, and the generated DSL methods restore the interrupted status of the thread when the operation throws `InterruptedException`. The `toString()` of `CountDownLatch` and `Semaphore` no longer fails when it's called from a cancelled program, like in a finalizer.
-- **Documentation and examples:** new package documentation, and new `CountDownLatchExample` and `CyclicBarrierExample` examples.
+- **Separate annotation processor (breaking change):** the processor is now published as `com.github.tonivade:diesel-processor`, so the library no longer depends on JavaPoet. See [Installation](#installation). It also supports Gradle incremental compilation.
+- **Bounded parallelism:** `parTraverseN` and `parSequenceN` run a collection of programs in parallel, but no more than `n` at the same time. `parTraverse` runs all of them at once. See [Parallel collections](#parallel-collections).
+- **Local environments:** `local` runs a program with an environment derived from the current one, and `provide` with a given one, so each program can ask only for the context it needs. See [Changing the environment](#changing-the-environment-local-and-provide).
+- **Asynchronous evaluation:** `evalAsync` evaluates a program without blocking and returns a `Future` that can cancel it, and `evalAsyncOutcome` also calls a callback when the program ends. See [Evaluation](#evaluation).
+- **Typed timeouts:** `timeoutFail(delay, error)` fails with an error of type `E`, which can be retried, instead of raising a `TimeoutException`.
+- **Results as values:** `materialize()` returns the `Result` of a program as its value, typed error included.
+- **Lazy `traverse`:** `Combine.traverse` calls the function when the program is evaluated, one value at a time, and not for all of them when the program is created.
+- **Better error messages:** `evalOrElseThrow()` and `Result.getOrElseThrow()` include the error in the message of the `NoSuchElementException` they throw.
+- **Fixes:**
+  - `Queue.take()` could lose an element if it was cancelled, like by a `timeout`, just after taking it.
+  - `Fiber.cancel()` waited forever when it was called from the program being cancelled, like from one of its finalizers.
+  - Initializing `Result` and `Result.Success` from two threads at the same time could deadlock.
+  - Composing many releases in a `Resource` could throw a `StackOverflowError`.
 
-**Upgrading from 0.15:** a program that runs in a fiber, and forks work and finishes without joining it, now cancels that work. Use `forkDaemon()` or a `Supervisor` for work that must outlive it. Code that inspects the `Program.Forked` record must account for its new `daemon` component.
+**Upgrading from 0.16:**
+
+- Replace `diesel` with `diesel-processor` in the annotation processor path. The library stays in `diesel`. The class of the processor is now `com.github.tonivade.diesel.processor.DieselAnnotationProcessor`, in case your build names it.
+- Use `Result.unit()` instead of the constant `Result.UNIT`, which has been removed.
+- The records that represent a program, like `Program.Pure` or `Program.Forked`, are no longer public. Create programs with the factory methods of `Program`.
+- The function passed to `traverse` is called again in each evaluation, and an exception it throws is raised by the program, not by `traverse` itself. `traverse`, `sequence`, and `parSequence` copy the collection when the program is created, and reject `null` elements.
 
 > Diesel is under active development. APIs and behavior may change between releases.
 
@@ -54,16 +65,27 @@ Diesel uses modern Java APIs and language features. Make sure both the JDK used 
 
 ## Installation
 
-The library and its annotation processor are published under `com.github.tonivade:diesel`.
+Diesel is published under the group `com.github.tonivade`, in two artifacts:
+
+- **`diesel`**: the library.
+- **`diesel-processor`**: the annotation processor that generates the DSLs. You only need it if you use `@Diesel`.
 
 ### Gradle (Kotlin DSL)
 
-Add Diesel to both the compile classpath and the annotation processor path:
+Add the library to the compile classpath, and the processor to the annotation processor path:
 
 ```kotlin
 dependencies {
-    implementation("com.github.tonivade:diesel:0.16")
-    annotationProcessor("com.github.tonivade:diesel:0.16")
+    implementation("com.github.tonivade:diesel:0.17")
+    annotationProcessor("com.github.tonivade:diesel-processor:0.17")
+}
+```
+
+The processor supports incremental compilation. If a `@Diesel` interface inherits methods from another interface, compile with `-parameters`: otherwise, an incremental build can lose the names of their parameters, and the generated methods use `arg0`, `arg1`, etc.
+
+```kotlin
+tasks.withType<JavaCompile> {
+    options.compilerArgs.add("-parameters")
 }
 ```
 
@@ -83,7 +105,7 @@ Add the library as a dependency:
 <dependency>
     <groupId>com.github.tonivade</groupId>
     <artifactId>diesel</artifactId>
-    <version>0.16</version>
+    <version>0.17</version>
 </dependency>
 ```
 
@@ -98,8 +120,8 @@ Configure the annotation processor in the Maven Compiler Plugin as well:
     <annotationProcessorPaths>
       <path>
         <groupId>com.github.tonivade</groupId>
-        <artifactId>diesel</artifactId>
-        <version>0.16</version>
+        <artifactId>diesel-processor</artifactId>
+        <version>0.17</version>
       </path>
     </annotationProcessorPaths>
   </configuration>
@@ -125,11 +147,11 @@ By default, the generated interface is named `ConsoleDsl`. Its methods represent
 ```java
 public interface ConsoleDsl {
     static <S extends Console, E> Program<S, E, String> readLine() {
-        return Program.access(Console::readLine);
+        return Program.access(state -> state.readLine());
     }
 
     static <S extends Console, E> Program<S, E, Unit> writeLine(String line) {
-        return Program.inspect(console -> console.writeLine(line));
+        return Program.inspect(state -> state.writeLine(line));
     }
 }
 ```
@@ -205,6 +227,23 @@ Program.<MyContext, MyError>task(() -> performSideEffect());
 
 The interpreter uses an explicit continuation stack to process program composition. This makes deeply composed and suspended programs stack-safe without requiring a chain of nested Java calls. `Unit` is Diesel's single-value type for computations whose meaningful outcome is completion rather than a data value; `Program.task(...)`, `Program.sleep(...)`, and generated DSL methods returning `void` use it.
 
+### Changing the environment: `local` and `provide`
+
+A program can run inside another one that has a different environment. `local` derives its environment from the current one, and `provide` gives it a fixed one. This way, each program asks only for what it needs, and the application joins them without a context that implements every interface:
+
+```java
+record AppContext(Console.Service console, Random.Service random) {}
+
+Program<Random.Service, Void, Integer> roll = Random.nextInt(6);
+
+Program<AppContext, Void, Unit> game = pipe(
+    local(roll, AppContext::random),
+    number -> local(Console.writeLine("You got " + (number + 1)), AppContext::console)
+);
+```
+
+The previous environment is restored when the inner program ends, however it ends. A program forked inside inherits the new environment.
+
 ## Composing programs
 
 Import the combinators you use, or call them through `Combine`.
@@ -234,7 +273,7 @@ flowchart LR
 
 For two-step composition, `flatMap` is the core operation. Use `map` when the next step is a plain value-producing function, and `andThen` when the next program does not need the previous result.
 
-`Combine` also provides `chain` for applying a sequence of value transformations and `traverse` for working with collections of programs.
+`Combine` also provides `chain` for applying a sequence of value transformations and `sequence` and `traverse` for working with collections of programs. `traverse` calls its function when the program is evaluated, with each value once the program of the previous one has finished, and stops at the first failure. For the parallel versions, see [Parallel collections](#parallel-collections).
 
 ### Combining independent results: `zip`
 
@@ -272,6 +311,7 @@ A program can represent a typed failure (`E`) or throw an exception while it run
 - `catchAll` catches thrown exceptions and lets you recover with another program.
 - `foldMap` handles both typed failure and success by returning a program from either branch.
 - `fold` handles both branches and maps them to a value.
+- `materialize` returns the `Result` as the value, typed failure included, so the program can't fail with a typed error.
 - `peek` and `peekError` allow observation of a successful value or typed error without changing it.
 
 Example of recovering from an exception:
@@ -333,6 +373,8 @@ Available combinators include:
 - **`parZip`** — run programs in parallel and combine their successful results.
 - **`parAll`** — run all programs in parallel and ignore their values.
 - **`parSequence`** — run a collection of programs in parallel and collect their successful values.
+- **`parTraverse`** — call a function with each value of a collection, and run the resulting programs in parallel.
+- **`parSequenceN`** / **`parTraverseN`** — like the previous two, but with no more than `n` programs running at the same time.
 - **`parAny`** — return the first successful result among multiple programs.
 - **`either`** — race two programs and return the first one to finish without an error/exception.
 - **`race`** — race two programs and return the first one to finish, including a failure.
@@ -340,6 +382,19 @@ Available combinators include:
 The `either` and `race` results are represented by `Either`, distinguishing which branch won. The difference is important: `either` waits for the first branch that completes successfully, while `race` is won by the first branch to finish.
 
 The parallel collection combinators are fail-fast: when one child fails, the others are cancelled. Diesel waits for cancelled children to stop and run their finalizers before the combined program completes. Cancellation is cooperative: arbitrary code already running inside ordinary `task` or `supply` does not automatically stop in the middle of a blocking call.
+
+### Parallel collections
+
+Use `parTraverseN` to process a collection in parallel without starting everything at once, like when calling a service that limits the number of connections:
+
+```java
+// no more than 4 requests at the same time
+var users = parTraverseN(4, id -> loadUser(id), userIds);
+```
+
+The results are in the order of the values, whatever the order in which the programs finish. The function is called for each value just before its program starts. If one program fails, the ones running are cancelled and the rest never start.
+
+`parTraverse` has no limit, and `parSequence` and `parSequenceN` receive the programs already created instead of a function.
 
 ### Fibers
 
@@ -396,7 +451,7 @@ Choose an executor appropriate to the work. Virtual threads are a good default f
 > );
 > ```
 >
-> A bigger pool only makes it less likely. Use the bounded pool just for the innermost programs, which don't wait for others, and the default virtual threads for the ones that do. To limit concurrency without a bounded pool, use a [`Semaphore`](#semaphores-semaphore).
+> A bigger pool only makes it less likely. Use the bounded pool just for the innermost programs, which don't wait for others, and the default virtual threads for the ones that do. To limit concurrency without a bounded pool, use [`parTraverseN`](#parallel-collections) or a [`Semaphore`](#semaphores-semaphore).
 
 ## Supervised background work
 
@@ -571,7 +626,15 @@ Use `Program.async` when cancellation should stop waiting but the external opera
 
 ### Timeout and sleep
 
-`timeout(Delay)` runs a program with a time limit and uses the default executor; an overload lets you supply an executor. `sleep(Delay)` represents a delay as a program, so the delay composes with the same cancellation and error-handling behavior as other operations.
+`timeout(Delay)` runs a program with a time limit and uses the default executor; an overload lets you supply an executor. If the time expires, the program is cancelled and a `TimeoutException` is raised, which is not a typed failure, so `retry` ignores it. Use `timeoutFail` to fail with your own error instead:
+
+```java
+var response = callRemoteService()
+    .timeoutFail(Delay.ofSeconds(1), () -> new RequestTimeout())
+    .retry(3); // retries after a timeout too
+```
+
+`sleep(Delay)` represents a delay as a program, so the delay composes with the same cancellation and error-handling behavior as other operations.
 
 ## Cancellation and resource safety
 
@@ -676,10 +739,26 @@ Result<MyError, String> result = program.eval(context);
 
 - `eval()` evaluates without a context (equivalent to a null state).
 - `eval(context)` evaluates using the supplied context and returns `Result<E, T>`.
-- `evalOrElseThrow()` returns the success value or throws on failure.
+- `evalOrElseThrow()` returns the success value or throws on failure: the error itself if it's an exception, or a `NoSuchElementException` with the error in its message.
 - `evalOrElseThrow(mapper)` maps a typed error to the exception to throw.
+- `evalAsync()`, `evalAsync(context)`, and `evalAsync(context, executor)` evaluate the program on an executor, virtual threads by default, and return a `Future<Result<E, T>>`.
+- `evalAsyncOutcome(callback)` does the same, and calls the callback with the `Outcome` when the program ends. It has overloads for the context and the executor.
 
 Prefer inspecting the `Result` when the error is part of normal application control flow. Use `evalOrElseThrow` at boundaries where exception-based handling is appropriate.
+
+### Asynchronous evaluation
+
+`evalAsync` is the way to start a program from code that isn't a program, and keep control of it:
+
+```java
+Future<Result<MyError, String>> future = program.evalAsync(context);
+
+future.cancel(true); // cancels the program and waits for its finalizers
+```
+
+- `get()` returns a typed failure as a failed `Result`. An exception is thrown inside an `ExecutionException`, and a cancelled program throws a `CancellationException`.
+- `get` with a timeout stops waiting, but the program keeps running. Use `timeout` to limit the program.
+- The program runs in a fiber, so it owns its forks: those still running when it finishes are cancelled, unlike with `eval()`.
 
 ## Source
 
