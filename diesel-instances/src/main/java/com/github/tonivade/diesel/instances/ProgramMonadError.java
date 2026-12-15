@@ -19,9 +19,9 @@ class ProgramMonadError<S, E> extends ProgramMonad<S, E> implements MonadError<P
   }
 
   @Override
-  public <A> Kind<Program<S, E, ?>, A> handleErrorWith(Kind<Program<S, E, ?>, A> value,
+  public <A> Program<S, E, A> handleErrorWith(Kind<Program<S, E, ?>, A> value,
       Function1<? super E, ? extends Kind<Program<S, E, ?>, ? extends A>> handler) {
     return Program.toProgram(value)
-        .flatMapError(error -> handler.andThen(Program::toProgram).apply(error));
+        .flatMapError(error -> handler.apply(error).fix(Program::toProgram));
   }
 }
