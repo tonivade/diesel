@@ -1219,7 +1219,7 @@ class CancellationTest {
     var fiber = program.fork().evalOrElseThrow();
     self.complete(fiber);
 
-    // sin el arreglo, el finalizer espera a su propio fiber y esto expira
+    // without the fix, the finalizer waits for its own fiber and this times out
     finalized.get(5, TimeUnit.SECONDS);
     assertThat(fiber.future().handle((_, _) -> null).get(5, TimeUnit.SECONDS)).isNull();
     assertThat(fiber.poll().evalOrElseThrow()).contains(Outcome.canceled());
