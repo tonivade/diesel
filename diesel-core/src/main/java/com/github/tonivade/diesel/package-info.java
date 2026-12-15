@@ -20,8 +20,9 @@
  * <h2>Generating a domain-specific language</h2>
  *
  * <p>Annotate an interface describing the capabilities required by an application with
- * {@link Diesel}. The annotation processor generates a companion interface whose static methods
- * expose those operations as {@link Program} values.
+ * {@link Diesel}. The annotation processor, published in its own artifact,
+ * {@code diesel-processor}, generates a companion interface whose static methods expose those
+ * operations as {@link Program} values.
  *
  * <pre>{@code
  * @Diesel
@@ -55,7 +56,12 @@
  * composed using the operations in {@link Combine}. The main composition operations are
  * {@code map}, {@code flatMap}, {@code andThen}, and {@code pipe}. {@code zip} combines the
  * successful results of several programs, while {@code traverse} and {@code chain} help compose
- * collections and sequences of computations.
+ * collections and sequences of computations. {@code traverse} calls its function when the program
+ * is evaluated, with each value once the program of the previous one has finished.
+ *
+ * <p>A program can run inside another one that has a different context: {@code local} derives its
+ * context from the current one, and {@code provide} gives it a fixed one. This way, each program
+ * can require only the capabilities it uses.
  *
  * <p>Program construction is lazy. In particular, {@code suspend} defers the construction of
  * another program until evaluation, which is useful for recursive computations. Diesel evaluates
@@ -66,7 +72,11 @@
  *
  * <p>Typed failures and thrown exceptions are distinct. Operations such as {@code mapError} and
  * {@code flatMapError} transform typed failures, while {@code catchAll} recovers from exceptions.
- * {@code fold} and {@code foldMap} provide ways to handle both success and failure.
+ * {@code fold} and {@code foldMap} provide ways to handle both success and failure, and
+ * {@code materialize} returns the {@link Result} as the value of the program.
+ *
+ * <p>Only typed failures are retried by {@code retry}. A {@code timeout} raises an exception when
+ * it expires, so use {@code timeoutFail}, which fails with a typed error, to retry it.
  *
  * <p>{@link Outcome} describes how a program terminates: successfully, with a typed failure,
  * with an exception, or through cancellation. This information is available to exit handlers and
@@ -78,6 +88,13 @@
  * {@code parZip}, {@code parAll}, {@code parSequence}, {@code parAny}, {@code either}, and
  * {@code race}. Unless an executor is supplied explicitly, concurrent combinators use a shared
  * executor backed by virtual threads.
+ *
+ * <p>{@code parTraverse} calls a function with each value of a collection and runs the resulting
+ * programs in parallel. {@code parTraverseN} and {@code parSequenceN} limit how many of them run at
+ * the same time.
+ *
+ * <p>A program that waits keeps its thread while it waits. With a bounded executor, programs that
+ * wait for others running on the same executor can take all its threads and block forever.
  *
  * <p>{@code fork} starts a program asynchronously and returns a {@link Fiber}. A fiber can be
  * joined, cancelled, or polled for its current outcome. A program that runs in a fiber, like a
@@ -169,6 +186,12 @@
  * <p>Evaluate a program with {@link Program#eval(Object)} to obtain a {@link Result}, or use
  * {@link Program#evalOrElseThrow()} at a boundary where exception-based handling is appropriate.
  * The no-context evaluation methods are intended for programs that do not require a context.
+ *
+ * <p>{@link Program#evalAsync(Object)} evaluates a program without blocking the caller and returns
+ * a {@link java.util.concurrent.Future}, which cancels the program when it's cancelled.
+ * {@link Program#evalAsyncOutcome(Object, java.util.function.Consumer)} also calls a callback with
+ * the {@link Outcome} when the program ends. Unlike with {@code eval}, the program runs in a fiber,
+ * so it owns the forks it starts.
  *
  * <p>Diesel is under active development. New functionality may be added and APIs may evolve
  * between releases. The project README contains installation instructions and runnable examples;
