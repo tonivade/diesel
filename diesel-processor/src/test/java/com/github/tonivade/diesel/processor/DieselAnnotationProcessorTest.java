@@ -8,10 +8,26 @@ import static com.google.common.truth.Truth.assert_;
 import static com.google.testing.compile.JavaFileObjects.forSourceLines;
 import static com.google.testing.compile.JavaSourceSubjectFactory.javaSource;
 import static com.google.testing.compile.JavaSourcesSubjectFactory.javaSources;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import javax.tools.FileObject;
+import javax.tools.ForwardingJavaFileManager;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileManager;
+import javax.tools.JavaFileObject;
+import javax.tools.JavaFileObject.Kind;
+import javax.tools.ToolProvider;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class DieselAnnotationProcessorTest {
 
@@ -1654,5 +1670,61 @@ class DieselAnnotationProcessorTest {
         .processedWith(new DieselAnnotationProcessor())
         .failsToCompile()
         .withErrorContaining("the error type of method readLine is not assignable");
+  }
+
+  @Test
+  void shouldBeDeclaredAsIsolatingForGradle() throws IOException {
+    try (var resource = DieselAnnotationProcessor.class.getResourceAsStream(
+        "/META-INF/gradle/incremental.annotation.processors")) {
+      assertThat(resource).isNotNull();
+      assertThat(new String(resource.readAllBytes(), UTF_8).strip())
+          .isEqualTo(DieselAnnotationProcessor.class.getName() + ",isolating");
+    }
+  }
+
+  @Test
+  void shouldLinkEachGeneratedFileToItsInterface(@TempDir Path output) throws IOException {
+    // an isolating processor must give exactly one originating element for each file
+    var console = forSourceLines("test.Console",
+      """
+      package test;
+
+      @com.github.tonivade.diesel.Diesel
+      public interface Console {
+        String readLine();
+      }""");
+    var store = forSourceLines("test.Store",
+      """
+      package test;
+
+      @com.github.tonivade.diesel.Diesel
+      public interface Store {
+        String load();
+      }""");
+
+    var compiler = ToolProvider.getSystemJavaCompiler();
+    var origins = new HashMap<String, List<String>>();
+    try (var files = collectFiles(compiler, origins)) {
+      var task = compiler.getTask(null, files, null, List.of("-d", output.toString()), null, List.of(console, store));
+      task.setProcessors(List.of(new DieselAnnotationProcessor()));
+      assertThat(task.call()).isTrue();
+    }
+    assertThat(origins).isEqualTo(Map.of(
+        "test.ConsoleDsl", List.of(console.getName()),
+        "test.StoreDsl", List.of(store.getName())));
+  }
+
+  private ForwardingJavaFileManager<JavaFileManager> collectFiles(JavaCompiler compiler, HashMap<String, List<String>> origins) {
+    return new ForwardingJavaFileManager<JavaFileManager>(
+        compiler.getStandardFileManager(null, null, null)) {
+      @Override
+      public JavaFileObject getJavaFileForOutputForOriginatingFiles(
+          Location location, String className, Kind kind, FileObject... originatingFiles) throws IOException {
+        if (kind == Kind.SOURCE) {
+          origins.put(className, Stream.of(originatingFiles).map(FileObject::getName).toList());
+        }
+        return super.getJavaFileForOutputForOriginatingFiles(location, className, kind, originatingFiles);
+      }
+    };
   }
 }

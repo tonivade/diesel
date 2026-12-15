@@ -149,7 +149,9 @@ public class DieselAnnotationProcessor extends AbstractProcessor {
         .getQualifiedName()
         .toString();
 
-    var dslTypeBuilder = createDslType(dslName, element.getTypeParameters());
+    var dslTypeBuilder = createDslType(dslName, element.getTypeParameters())
+        // Gradle needs it to know which file to generate again, see incremental.annotation.processors
+        .addOriginatingElement(element);
 
     if (hasClashingTypeVariables(element.getTypeParameters())) {
       printError("type variables of " + element.getSimpleName()
