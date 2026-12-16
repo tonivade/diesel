@@ -423,6 +423,11 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * <p>If the program is cancelled while it waits, it stops waiting, but the asynchronous operation
    * keeps running. Use {@link #asyncCancelable(BiFunction)} to stop the operation too.
    *
+   * <p>The cancellation completes the future with an exception, so anything registered on it, like
+   * with {@code whenComplete}, runs in the thread that cancels the program. With a {@code timeout},
+   * that is the thread shared by all the delays of the library: it must be short and never block,
+   * or every {@link #sleep(Delay)} and {@code timeout} would stop until it ends.
+   *
    * @param callback the callback to be executed asynchronously
    * @param <S> the type of the state
    * @param <E> the type of the error
