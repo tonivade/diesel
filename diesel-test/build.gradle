@@ -1,0 +1,18 @@
+description = 'Diesel - Test Utilities'
+
+publishing {
+  publications {
+    mavenJava {
+      artifactId = 'diesel-test'
+
+      pom {
+        name = 'Diesel Test'
+        description = 'Test utilities for Diesel'
+      }
+    }
+  }
+}
+
+dependencies {
+  api(project(':diesel-core'))
+}

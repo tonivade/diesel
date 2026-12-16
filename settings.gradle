@@ -2,3 +2,4 @@ rootProject.name = 'diesel'
 
 include 'diesel-core'
 include 'diesel-processor'
+include 'diesel-test'

@@ -2,10 +2,14 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.internal;
+
+import com.github.tonivade.diesel.Delay;
+import com.github.tonivade.diesel.Program;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 
 /**
  * The source of time of a program: runs the timers of {@link Program#sleep(Delay)} and
@@ -15,7 +19,12 @@ import java.util.concurrent.Executor;
  * {@link #CURRENT}, like the tests do. The programs forked by an evaluation inherit it, also the
  * daemon ones.
  */
-interface Scheduler {
+public interface Scheduler {
+
+  /**
+   * The executor of the programs when no other one is given. It has a thread for each program.
+   */
+  Executor DEFAULT_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
   ScopedValue<Scheduler> CURRENT = ScopedValue.newInstance();
 

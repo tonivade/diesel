@@ -23,6 +23,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.tonivade.diesel.test.TestClock;
+
 import com.github.tonivade.diesel.ProgramTest.Tuple;
 
 import java.time.Duration;
@@ -43,7 +45,7 @@ class ConcurrentTest {
 
   Executor singleThreadExecutor = Executors.newSingleThreadExecutor();
 
-  TestClock clock = new TestClock();
+  TestClock clock = TestClock.create();
 
   @Test
   void shouldParallelize() throws Exception {

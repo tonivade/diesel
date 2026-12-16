@@ -19,6 +19,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.github.tonivade.diesel.test.TestClock;
+
 import com.github.tonivade.diesel.ProgramTest.Tuple;
 
 import java.time.Duration;
@@ -36,7 +38,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 @MockitoSettings
 class CombineTest {
 
-  private final TestClock clock = new TestClock();
+  private final TestClock clock = TestClock.create();
 
   @Test
   void shouldSerialize() throws Exception {

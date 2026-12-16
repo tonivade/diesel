@@ -18,4 +18,11 @@ dependencies {
   api(libs.purefunAnnotation)
 
   implementation(libs.pcollections)
+
+  testImplementation(project(':diesel-test'))
+}
+
+// not part of the API
+javadoc {
+  exclude 'com/github/tonivade/diesel/internal/**'
 }
