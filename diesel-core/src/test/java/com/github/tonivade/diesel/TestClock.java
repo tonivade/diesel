@@ -4,11 +4,14 @@
  */
 package com.github.tonivade.diesel;
 
+import static com.github.tonivade.diesel.Fatal.sneakyThrow;
+
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
@@ -54,7 +57,8 @@ final class TestClock implements Scheduler {
   private long nextId;
 
   /**
-   * Evaluates the program, moving the clock each time all the programs are idle, until it ends.
+   * Evaluates the program, moving the clock each time all the programs are idle, until it ends. If
+   * the program throws an exception, it throws the same one.
    */
   <S, E, T> Result<E, T> run(Program<S, E, T> program) throws Exception {
     var future = eval(program);
@@ -65,7 +69,11 @@ final class TestClock implements Scheduler {
       }
       awaitIdle();
     }
-    return future.get();
+    try {
+      return future.get();
+    } catch (ExecutionException e) {
+      return sneakyThrow(e.getCause() != null ? e.getCause() : e);
+    }
   }
 
   /**
@@ -106,8 +114,12 @@ final class TestClock implements Scheduler {
   void awaitIdle() throws InterruptedException {
     lock.lock();
     try {
-      var remaining = MAX_WAIT;
+      var start = System.nanoTime();
       while (!isIdle()) {
+        var remaining = MAX_WAIT - (System.nanoTime() - start);
+        if (remaining <= 0) {
+          throw new AssertionError("the programs are still running: " + threads.keySet());
+        }
         if (running == 0 && unbounded.queued == 0 && bounded.waiting > 0) {
           // there is no way to know if a queued program is about to start, or if it needs the
           // thread of one that is waiting
@@ -115,10 +127,8 @@ final class TestClock implements Scheduler {
           if (changed.awaitNanos(QUEUED_WAIT) <= 0 && before == changes) {
             return;
           }
-        } else if (remaining <= 0) {
-          throw new AssertionError("the programs are still running: " + threads.keySet());
         } else {
-          remaining = changed.awaitNanos(remaining);
+          var _ = changed.awaitNanos(remaining);
         }
       }
     } finally {
@@ -218,10 +228,11 @@ final class TestClock implements Scheduler {
     return running == 0 && unbounded.queued == 0 && bounded.queued == 0;
   }
 
+  @SuppressWarnings("ReferenceEquality")
   private Pool enqueue(Executor executor) {
     lock.lock();
     try {
-      var pool = executor.equals(Concurrent.DEFAULT_EXECUTOR) ? unbounded : bounded;
+      var pool = executor == Concurrent.DEFAULT_EXECUTOR ? unbounded : bounded;
       pool.queued++;
       changes++;
       return pool;

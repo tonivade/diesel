@@ -18,10 +18,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -185,6 +188,51 @@ class TestClockTest {
     assertThatThrownBy(() -> clock.run(Program.<Void, Void, Unit>never()))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("never happens");
+  }
+
+  @Test
+  void runThrowsTheOriginalException() {
+    var error = new IllegalStateException("boom");
+
+    assertThatThrownBy(() -> clock.run(Program.<Void, Void, Unit>raise(() -> error))).isSameAs(error);
+  }
+
+  @Test
+  void programsWakeUpInTheOrderOfTheirDelays() throws Exception {
+    var expected = IntStream.rangeClosed(1, 200).boxed().toList();
+    var minutes = new ArrayList<>(expected);
+    Collections.shuffle(minutes);
+    var calls = new ConcurrentLinkedQueue<Integer>();
+    var programs = minutes.stream()
+        .map(minute -> Combine.<Void, Void, Boolean>delayed(Delay.ofMinutes(minute), () -> calls.add(minute)))
+        .toList();
+
+    var result = clock.run(Concurrent.parAll(programs).timed());
+
+    assertThat(calls).containsExactlyElementsOf(expected);
+    assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofMinutes(200));
+  }
+
+  @Test
+  void retryWaitsTheDelaysOfAnExponentialSchedule() throws Exception {
+    Program<Void, String, Integer> program = failure("error");
+    var schedule = Schedule.<Void, String>exponential(Delay.ofMillis(100), 2).and(Schedule.recurs(3));
+
+    var result = clock.run(program.retry(schedule).timedResult()).getOrElseThrow();
+
+    assertThat(result.value()).isEqualTo(Result.failure("error"));
+    assertThat(result.duration()).isEqualTo(Duration.ofMillis(100 + 200 + 400));
+  }
+
+  @Test
+  void repeatWaitsTheDelayBeforeEachRepetition() throws Exception {
+    var calls = new AtomicInteger();
+    Program<Void, Void, Integer> program = Program.supply(calls::incrementAndGet);
+
+    var result = clock.run(program.repeat(3, HOUR).timed()).getOrElseThrow();
+
+    assertThat(result.value()).isEqualTo(4);
+    assertThat(result.duration()).isEqualTo(Duration.ofHours(3));
   }
 
   @Test
