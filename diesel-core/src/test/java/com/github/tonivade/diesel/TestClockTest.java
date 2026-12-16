@@ -16,6 +16,7 @@ import static com.github.tonivade.diesel.Program.suspend;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -138,6 +139,58 @@ class TestClockTest {
     assertThat(result).isNotDone();
     clock.advance(HOUR);
     assertThat(result.get()).isEqualTo(Result.unit());
+  }
+
+  @Test
+  void twoEvaluationsWithDifferentClocksCanShareAnExecutor() throws Exception {
+    var other = new TestClock();
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
+
+      var result = ScopedValue.where(Scheduler.CURRENT, clock).call(() -> program.evalAsync(null, executor));
+      var otherResult = ScopedValue.where(Scheduler.CURRENT, other).call(() -> program.evalAsync(null, executor));
+
+      // the second one runs in the same thread, once the first one has finished
+      clock.awaitTimers(1);
+      clock.advance(HOUR);
+      assertThat(result.get()).isEqualTo(Result.success(1));
+
+      other.awaitTimers(1);
+      clock.awaitTimers(0);
+      other.advance(HOUR);
+      assertThat(otherResult.get()).isEqualTo(Result.success(1));
+    } finally {
+      executor.shutdownNow(); // close would wait for the delay if the test fails
+    }
+  }
+
+  @Test
+  void aDelayStartedWhileTheClockAdvancesCountsFromTheNewTime() throws Exception {
+    var result = clock.eval(Program.<Void, Void>sleep(HOUR).andThen(sleep(HOUR)).timed());
+
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofHours(2));
+    // the clock was already at 2 hours when the second delay started, so it expires at 3
+    clock.awaitTimers(1);
+    assertThat(result).isNotDone();
+
+    clock.advance(HOUR);
+    assertThat(result.get().getOrElseThrow().duration()).isEqualTo(Duration.ofHours(3));
+  }
+
+  @Test
+  void timersThatExpireAtTheSameTimeRunInTheOrderTheyWereCreated() {
+    var calls = new ArrayList<Integer>();
+    clock.schedule(Delay.ofHours(2), () -> calls.add(4));
+    for (int i = 1; i <= 3; i++) {
+      var call = i;
+      clock.schedule(HOUR, () -> calls.add(call));
+    }
+
+    clock.advance(Delay.ofHours(2));
+
+    assertThat(calls).containsExactly(1, 2, 3, 4);
   }
 
   private void assertUsesTheClock(Program<Void, Void, Integer> program) throws Exception {
