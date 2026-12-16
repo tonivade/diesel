@@ -4,6 +4,8 @@
  */
 package com.github.tonivade.diesel;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import java.io.Serial;
 import java.util.Set;
 import java.util.concurrent.CancellationException;

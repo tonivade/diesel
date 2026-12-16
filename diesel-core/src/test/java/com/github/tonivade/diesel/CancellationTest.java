@@ -25,6 +25,8 @@ import static com.github.tonivade.diesel.Program.uncancelable;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.tonivade.diesel.internal.DelayScheduler;
+
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;

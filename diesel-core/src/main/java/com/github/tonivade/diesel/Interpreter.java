@@ -7,6 +7,8 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Fatal.rethrowIfFatal;
 import static com.github.tonivade.diesel.Fatal.sneakyThrow;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import com.github.tonivade.diesel.AST.Access;
 import com.github.tonivade.diesel.AST.Async;
 import com.github.tonivade.diesel.AST.Catch;

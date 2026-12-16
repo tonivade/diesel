@@ -13,7 +13,6 @@ import com.github.tonivade.diesel.Clock;
 import com.github.tonivade.diesel.Delay;
 import com.github.tonivade.diesel.Program;
 import com.github.tonivade.diesel.Result;
-import com.github.tonivade.diesel.TestClock;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -21,9 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
-/**
- * In another package, so it only uses what is public, like the tests of the applications.
- */
 class TestClockUsageTest {
 
   private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");

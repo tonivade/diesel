@@ -2,9 +2,13 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.test;
 
 import static java.util.Objects.requireNonNull;
+
+import com.github.tonivade.diesel.Delay;
+import com.github.tonivade.diesel.Unit;
+import com.github.tonivade.diesel.internal.Scheduler;
 
 import java.util.ArrayDeque;
 import java.util.Comparator;
@@ -19,14 +23,12 @@ import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The scheduler of {@link TestClock}. It counts the programs that are running, so it knows when all
  * of them are waiting and the time can move.
  */
-@NullMarked
 final class VirtualScheduler implements Scheduler {
 
   private static final long MAX_WAIT = TimeUnit.SECONDS.toNanos(5);
@@ -225,7 +227,7 @@ final class VirtualScheduler implements Scheduler {
   private Pool enqueue(Executor executor) {
     lock.lock();
     try {
-      var pool = executor == Concurrent.DEFAULT_EXECUTOR ? defaultPool : customPool;
+      var pool = executor == DEFAULT_EXECUTOR ? defaultPool : customPool;
       pool.queued++;
       changes++;
       return pool;
@@ -325,7 +327,7 @@ final class VirtualScheduler implements Scheduler {
 
     private void start(Runnable task) {
       // the next task is counted before this one ends, so the clock never sees both as idle
-      scheduler.execute(Concurrent.DEFAULT_EXECUTOR, () -> {
+      scheduler.execute(DEFAULT_EXECUTOR, () -> {
         try {
           task.run();
         } finally {

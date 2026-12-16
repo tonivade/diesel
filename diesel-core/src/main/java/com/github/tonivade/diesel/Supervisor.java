@@ -11,6 +11,8 @@ import static com.github.tonivade.diesel.Program.supply;
 import static com.github.tonivade.diesel.Program.task;
 import static java.util.Objects.requireNonNull;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import java.io.Serial;
 import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReadWriteLock;

@@ -11,6 +11,8 @@ import static com.github.tonivade.diesel.Program.task;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Function.identity;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import com.github.tonivade.diesel.Result.Failure;
 
 import java.util.ArrayList;

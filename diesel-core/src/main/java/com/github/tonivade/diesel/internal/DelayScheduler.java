@@ -2,7 +2,9 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.internal;
+
+import com.github.tonivade.diesel.Delay;
 
 import java.util.concurrent.Delayed;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -15,9 +17,9 @@ import java.util.concurrent.TimeUnit;
  * cancel a delay, and a cancelled delay is removed right away, so a cancelled sleep doesn't stay
  * scheduled until its delay expires.
  */
-final class DelayScheduler implements Scheduler {
+public final class DelayScheduler implements Scheduler {
 
-  static final DelayScheduler INSTANCE = new DelayScheduler();
+  public static final DelayScheduler INSTANCE = new DelayScheduler();
 
   private static final ScheduledThreadPoolExecutor SCHEDULER = create();
 
@@ -38,7 +40,7 @@ final class DelayScheduler implements Scheduler {
    * Number of delays that expire in the given delay or later, used by the tests: they use long
    * delays, which no other test does, so they only see their own delays.
    */
-  static long pendingLongerThan(Delay min) {
+  public static long pendingLongerThan(Delay min) {
     return SCHEDULER.getQueue().stream()
         .filter(Delayed.class::isInstance)
         .map(Delayed.class::cast)

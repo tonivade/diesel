@@ -6,6 +6,8 @@ package com.github.tonivade.diesel;
 
 import static java.util.Objects.requireNonNull;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutionException;

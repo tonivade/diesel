@@ -15,6 +15,8 @@ import static com.github.tonivade.diesel.Program.unit;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Function.identity;
 
+import com.github.tonivade.diesel.internal.Scheduler;
+
 import com.github.tonivade.diesel.function.Finisher2;
 import com.github.tonivade.diesel.function.Finisher3;
 import com.github.tonivade.diesel.function.Finisher4;
@@ -29,7 +31,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReferenceArray;
 import java.util.function.Function;
@@ -42,7 +43,7 @@ import org.pcollections.TreePVector;
  */
 public final class Concurrent {
 
-  static final Executor DEFAULT_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
+  static final Executor DEFAULT_EXECUTOR = Scheduler.DEFAULT_EXECUTOR;
 
   private Concurrent() {}
 

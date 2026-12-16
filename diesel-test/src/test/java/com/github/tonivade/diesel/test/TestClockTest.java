@@ -2,7 +2,7 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.test;
 
 import static com.github.tonivade.diesel.Combine.delayed;
 import static com.github.tonivade.diesel.Combine.pipe;
@@ -15,6 +15,19 @@ import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.suspend;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.github.tonivade.diesel.Combine;
+import com.github.tonivade.diesel.Concurrent;
+import com.github.tonivade.diesel.Deferred;
+import com.github.tonivade.diesel.Delay;
+import com.github.tonivade.diesel.Either;
+import com.github.tonivade.diesel.Program;
+import com.github.tonivade.diesel.Queue;
+import com.github.tonivade.diesel.Result;
+import com.github.tonivade.diesel.Schedule;
+import com.github.tonivade.diesel.Supervisor;
+import com.github.tonivade.diesel.Unit;
+import com.github.tonivade.diesel.internal.Scheduler;
 
 import java.time.Duration;
 import java.util.ArrayList;

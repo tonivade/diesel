@@ -2,10 +2,16 @@
  * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
  * Distributed under the terms of the MIT License
  */
-package com.github.tonivade.diesel;
+package com.github.tonivade.diesel.test;
 
-import static com.github.tonivade.diesel.Fatal.sneakyThrow;
 import static java.util.Objects.requireNonNull;
+
+import com.github.tonivade.diesel.Clock;
+import com.github.tonivade.diesel.Delay;
+import com.github.tonivade.diesel.Fiber;
+import com.github.tonivade.diesel.Program;
+import com.github.tonivade.diesel.Result;
+import com.github.tonivade.diesel.internal.Scheduler;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -14,7 +20,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Future;
 
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -62,7 +67,6 @@ import org.jspecify.annotations.Nullable;
  *   <li>Create one for each test: the programs that are still running keep using it.</li>
  * </ul>
  */
-@NullMarked
 public final class TestClock implements Clock.Service {
 
   private final VirtualScheduler scheduler = new VirtualScheduler();
@@ -128,7 +132,7 @@ public final class TestClock implements Clock.Service {
   public <S, E, T> Result<E, T> run(Program<S, E, T> program, @Nullable S state) throws InterruptedException {
     requireNonNull(program);
     var future = new CompletableFuture<Result<E, T>>();
-    scheduler.execute(Concurrent.DEFAULT_EXECUTOR, () -> {
+    scheduler.execute(Scheduler.DEFAULT_EXECUTOR, () -> {
       try {
         future.complete(ScopedValue.where(Scheduler.CURRENT, scheduler).call(() -> program.eval(state)));
       } catch (Throwable error) {
@@ -146,7 +150,7 @@ public final class TestClock implements Clock.Service {
     try {
       return future.get();
     } catch (ExecutionException e) {
-      return sneakyThrow(e.getCause() != null ? e.getCause() : e);
+      throw TestClock.<RuntimeException>sneakyThrow(e.getCause() != null ? e.getCause() : e);
     }
   }
 
@@ -248,6 +252,13 @@ public final class TestClock implements Clock.Service {
   @Override
   public Instant now() {
     return start.plus(Duration.ofNanos(nanoTime()));
+  }
+
+  // the compiler doesn't know that it's a checked exception, but the type of the program doesn't
+  // declare it either
+  @SuppressWarnings("unchecked")
+  private static <X extends Throwable> RuntimeException sneakyThrow(Throwable error) throws X {
+    throw (X) error;
   }
 
   // visible for testing
