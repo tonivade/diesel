@@ -405,13 +405,13 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
           }
         }
       }, null);
-      executor.execute(future);
+      Scheduler.current().execute(executor, future);
       return task(() -> {
         var started = !claimed.compareAndSet(false, true);
         future.cancel(true);
         if (started) {
           // wait for the task to finish
-          finished.join();
+          var _ = Scheduler.current().join(finished);
         }
       });
     });

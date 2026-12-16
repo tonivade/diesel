@@ -214,10 +214,7 @@ class ProgramTest {
   void shouldDelay() throws Exception {
     var duration = Delay.ofSeconds(2);
 
-    var future = clock.eval(delayed(duration, () -> 10).timed());
-    clock.awaitTimers(1);
-    clock.advance(Delay.ofSeconds(2));
-    var result = future.get().getOrElseThrow();
+    var result = clock.run(delayed(duration, () -> 10).timed()).getOrElseThrow();
 
     assertThat(result.duration())
       .isEqualTo(Duration.ofSeconds(2));
@@ -250,7 +247,6 @@ class ProgramTest {
     var p2 = p1.timeout(Delay.ofSeconds(1));
 
     var future = clock.eval(p2);
-    clock.awaitTimers(2);
     clock.advance(Delay.ofSeconds(1));
 
     assertThatThrownBy(future::get)
@@ -334,10 +330,7 @@ class ProgramTest {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = p1.timeout(Delay.ofSeconds(10));
 
-    var future = clock.eval(p2);
-    clock.awaitTimers(2);
-    clock.advance(Delay.ofSeconds(2));
-    var result = future.get().getOrElseThrow();
+    var result = clock.run(p2).getOrElseThrow();
 
     assertThat(result).isEqualTo(10);
   }
@@ -347,10 +340,7 @@ class ProgramTest {
     var p1 = sleep(Delay.ofSeconds(1)).andThen(failure("error"));
     var p2 = p1.timeout(Delay.ofSeconds(10));
 
-    var future = clock.eval(p2.timedResult());
-    clock.awaitTimers(2);
-    clock.advance(Delay.ofSeconds(1));
-    var result = future.get().getOrElseThrow();
+    var result = clock.run(p2.timedResult()).getOrElseThrow();
 
     assertThat(result.duration())
       .isEqualTo(Duration.ofSeconds(1));

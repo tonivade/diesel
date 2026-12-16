@@ -112,12 +112,11 @@ final class CancelToken {
    * Waits until all the tracked forks have completed, so a cancelled program finishes only after
    * the programs it forked have stopped and run their finalizers.
    */
-  void awaitForks() {
+  void awaitForks(Scheduler scheduler) {
     while (!forks.isEmpty()) {
-      CompletableFuture.allOf(forks.toArray(new CompletableFuture<?>[0]))
-          // the forks are expected to complete exceptionally, they have been cancelled
-          .handle((_, _) -> null)
-          .join();
+      // the forks are expected to complete exceptionally, they have been cancelled
+      var _ = scheduler.join(
+          CompletableFuture.allOf(forks.toArray(new CompletableFuture<?>[0])).handle((_, _) -> Unit.unit()));
       // the forks remove themselves when they complete, but that can happen after join returns,
       // so remove them here too, or the loop would wait again on forks that are already done
       forks.removeIf(CompletableFuture::isDone);

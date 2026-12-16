@@ -62,7 +62,7 @@ final class EvalFuture<E, T> implements Future<Result<E, T>> {
       return true;
     }
     // the program only stops once it has run its finalizers
-    future.handle((_, _) -> null).join();
+    var _ = Scheduler.current().join(future.handle((_, _) -> Unit.unit()));
     // false if it ended before it observed the cancellation
     return isCancelled();
   }

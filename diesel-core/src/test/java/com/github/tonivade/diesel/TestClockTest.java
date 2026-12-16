@@ -14,6 +14,7 @@ import static com.github.tonivade.diesel.Program.sleep;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.suspend;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -35,9 +36,7 @@ class TestClockTest {
   void aDelayExpiresOnlyWhenTheClockReachesIt() throws Exception {
     var result = clock.eval(Program.<Void, Void>sleep(HOUR).timed());
 
-    clock.awaitTimers(1);
     clock.advance(Delay.ofMinutes(59));
-    clock.awaitTimers(1);
     assertThat(result).isNotDone();
 
     clock.advance(Delay.ofMinutes(1));
@@ -79,7 +78,6 @@ class TestClockTest {
 
     var result = ScopedValue.where(Scheduler.CURRENT, clock).call(() -> program.evalAsync());
 
-    clock.awaitTimers(1);
     clock.advance(HOUR);
 
     assertThat(result.get()).isEqualTo(Result.success(1));
@@ -94,11 +92,10 @@ class TestClockTest {
   void aCancelledDelayIsRemoved() throws Exception {
     var result = clock.eval(Concurrent.<Void, Void, Unit, Unit>race(sleep(HOUR), sleep(Delay.ofMinutes(1))));
 
-    clock.awaitTimers(2);
     clock.advance(Delay.ofMinutes(1));
 
     assertThat(result.get().getOrElseThrow()).isEqualTo(Either.right(Unit.unit()));
-    clock.awaitTimers(0);
+    assertThat(clock.pendingTimers()).isZero();
   }
 
   @Test
@@ -113,9 +110,7 @@ class TestClockTest {
     var result = clock.eval(request.retry(3, HOUR).timed());
 
     for (int i = 0; i < 2; i++) {
-      clock.awaitTimers(1);
       clock.advance(Delay.ofMinutes(1)); // the request times out
-      clock.awaitTimers(1);
       clock.advance(HOUR);               // the delay before the next attempt
     }
 
@@ -131,8 +126,6 @@ class TestClockTest {
     var result = clock.eval(Program.<Void, Void>sleep(HOUR));
     var otherResult = other.eval(Program.<Void, String>sleep(HOUR).andThen(failure("error")));
 
-    clock.awaitTimers(1);
-    other.awaitTimers(1);
     other.advance(HOUR);
 
     assertThat(otherResult.get()).isEqualTo(Result.failure("error"));
@@ -152,12 +145,9 @@ class TestClockTest {
       var otherResult = ScopedValue.where(Scheduler.CURRENT, other).call(() -> program.evalAsync(null, executor));
 
       // the second one runs in the same thread, once the first one has finished
-      clock.awaitTimers(1);
       clock.advance(HOUR);
       assertThat(result.get()).isEqualTo(Result.success(1));
 
-      other.awaitTimers(1);
-      clock.awaitTimers(0);
       other.advance(HOUR);
       assertThat(otherResult.get()).isEqualTo(Result.success(1));
     } finally {
@@ -166,21 +156,17 @@ class TestClockTest {
   }
 
   @Test
-  void aDelayStartedWhileTheClockAdvancesCountsFromTheNewTime() throws Exception {
+  void theClockStopsAtEachDelay() throws Exception {
     var result = clock.eval(Program.<Void, Void>sleep(HOUR).andThen(sleep(HOUR)).timed());
 
-    clock.awaitTimers(1);
     clock.advance(Delay.ofHours(2));
-    // the clock was already at 2 hours when the second delay started, so it expires at 3
-    clock.awaitTimers(1);
-    assertThat(result).isNotDone();
 
-    clock.advance(HOUR);
-    assertThat(result.get().getOrElseThrow().duration()).isEqualTo(Duration.ofHours(3));
+    // the second delay started when the first one expired, and not at 2 hours
+    assertThat(result.get().getOrElseThrow().duration()).isEqualTo(Duration.ofHours(2));
   }
 
   @Test
-  void timersThatExpireAtTheSameTimeRunInTheOrderTheyWereCreated() {
+  void timersThatExpireAtTheSameTimeRunInTheOrderTheyWereCreated() throws Exception {
     var calls = new ArrayList<Integer>();
     clock.schedule(Delay.ofHours(2), () -> calls.add(4));
     for (int i = 1; i <= 3; i++) {
@@ -193,10 +179,84 @@ class TestClockTest {
     assertThat(calls).containsExactly(1, 2, 3, 4);
   }
 
+  @Test
+  void runFailsWhenNothingCanWakeUpTheProgram() {
+    assertThatThrownBy(() -> clock.run(Program.<Void, Void, Unit>never()))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("never happens");
+  }
+
+  @Test
+  void waitsForAProgramThatIsWorking() throws Exception {
+    var result = clock.eval(Program.<Void, Void>interruptibleTask(
+        Runnable::run, () -> Thread.sleep(200)) // real time
+        .andThen(sleep(HOUR)).timed());
+
+    clock.advance(HOUR);
+
+    assertThat(result.get().getOrElseThrow().duration()).isEqualTo(Duration.ofHours(1));
+  }
+
+  @Test
+  void waitsForAnInterruptibleTaskInAnotherThread() throws Exception {
+    var program = Concurrent.<Void, Void, Unit, Unit>race(
+        Program.interruptibleTask(() -> Thread.sleep(200)), sleep(HOUR));
+
+    assertThat(clock.run(program).getOrElseThrow()).isEqualTo(Either.left(Unit.unit()));
+  }
+
+  @Test
+  void aProgramQueuedBehindOneThatWaitsDoesNotStopTheClock() throws Exception {
+    var executor = Executors.newFixedThreadPool(2);
+    try {
+      Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
+
+      var result = clock.run(Concurrent.parSequence(executor, program, program, program, program, program).timed());
+
+      assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(3));
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void anExecutorThatRunsTheProgramInTheSameThread() throws Exception {
+    var program = pipe(fork(delayed(HOUR, () -> 1), Runnable::run), fiber -> fiber.join());
+
+    assertThat(clock.run(program)).isEqualTo(Result.success(1));
+  }
+
+  @Test
+  void aQueueBetweenTwoPrograms() throws Exception {
+    var queue = Queue.<Integer>bounded(1);
+    Program<Void, Void, Unit> producer = pipe(
+        sleep(HOUR), _ -> queue.offer(1), _ -> sleep(HOUR), _ -> queue.offer(2));
+    Program<Void, Void, Integer> consumer = pipe(
+        queue.<Void, Void>take(), a -> Combine.chain(queue.<Void, Void>take(), b -> a + b));
+    var program = Concurrent.parZip(producer, consumer, (_, sum) -> sum);
+
+    var result = clock.run(program.timed()).getOrElseThrow();
+
+    assertThat(result.value()).isEqualTo(3);
+    assertThat(result.duration()).isEqualTo(Duration.ofHours(2));
+  }
+
+  @Test
+  void waitsForTheFinalizersOfTheForksOfAProgramThatEnds() throws Exception {
+    // the parent cancels its fork when it ends, and waits for its finalizer
+    var started = Deferred.<Unit>create();
+    Program<Void, Void, Unit> child = started.<Void, Void>complete(Unit.unit())
+        .andThen(Program.<Void, Void, Unit>never()).ensuring(sleep(HOUR));
+    Program<Void, Void, Unit> parent = pipe(fork(child), _ -> started.get());
+
+    var result = clock.run(pipe(fork(parent), fiber -> fiber.<Void>join()).timed());
+
+    assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(1));
+  }
+
   private void assertUsesTheClock(Program<Void, Void, Integer> program) throws Exception {
     var result = clock.eval(program);
 
-    clock.awaitTimers(1);
     clock.advance(HOUR);
 
     assertThat(result.get()).isEqualTo(Result.success(1));

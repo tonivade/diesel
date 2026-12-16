@@ -341,7 +341,7 @@ final class Interpreter {
    */
   private static Result<?, ?> joinOrThrows(CompletableFuture<Result<?, ?>> future) {
     try {
-      return future.join();
+      return Scheduler.current().join(future);
     } catch (CompletionException e) {
       return sneakyThrow(e.getCause() != null ? e.getCause() : e);
     } catch (CancellationException e) {
@@ -460,7 +460,7 @@ final class Interpreter {
     // read here: the executor can run the program in a thread that doesn't inherit it
     var scheduler = Scheduler.current();
     try {
-      executor.execute(() -> runForked(state, token, scheduler, program, future));
+      scheduler.execute(executor, () -> runForked(state, token, scheduler, program, future));
     } catch (Throwable e) {
       // claimed like runForked does: if a cancellation claimed it first, the future is already
       // completed as cancelled, and failing it again would overwrite how it ended
@@ -506,7 +506,7 @@ final class Interpreter {
     // it. A fork that hasn't started yet completes as soon as it's cancelled, so a parent never
     // waits for a child queued behind it, like on a single thread executor
     token.cancel();
-    token.awaitForks();
+    token.awaitForks(scheduler);
     // otherwise the parent keeps a callback for each program it has ever forked
     token.detachFromParent();
     if (error != null) {
