@@ -43,7 +43,7 @@ class ConcurrentTest {
 
   Executor singleThreadExecutor = Executors.newSingleThreadExecutor();
 
-  TestClock clock = new TestClock();
+  TestClock clock = TestClock.create();
 
   @Test
   void shouldParallelize() throws Exception {

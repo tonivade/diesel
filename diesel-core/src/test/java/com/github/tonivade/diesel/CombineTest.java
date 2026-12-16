@@ -36,7 +36,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 @MockitoSettings
 class CombineTest {
 
-  private final TestClock clock = new TestClock();
+  private final TestClock clock = TestClock.create();
 
   @Test
   void shouldSerialize() throws Exception {

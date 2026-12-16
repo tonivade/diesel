@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -34,11 +35,11 @@ class TestClockTest {
 
   private static final Delay HOUR = Delay.ofHours(1);
 
-  private final TestClock clock = new TestClock();
+  private final TestClock clock = TestClock.create();
 
   @Test
   void aDelayExpiresOnlyWhenTheClockReachesIt() throws Exception {
-    var result = clock.eval(Program.<Void, Void>sleep(HOUR).timed());
+    var result = clock.evalAsync(Program.<Void, Void>sleep(HOUR).timed());
 
     clock.advance(Delay.ofMinutes(59));
     assertThat(result).isNotDone();
@@ -80,7 +81,7 @@ class TestClockTest {
   void anAsyncEvaluationUsesTheClockOfTheThreadThatStartsIt() throws Exception {
     Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
 
-    var result = ScopedValue.where(Scheduler.CURRENT, clock).call(() -> program.evalAsync());
+    var result = ScopedValue.where(Scheduler.CURRENT, clock.scheduler()).call(() -> program.evalAsync());
 
     clock.advance(HOUR);
 
@@ -94,12 +95,12 @@ class TestClockTest {
 
   @Test
   void aCancelledDelayIsRemoved() throws Exception {
-    var result = clock.eval(Concurrent.<Void, Void, Unit, Unit>race(sleep(HOUR), sleep(Delay.ofMinutes(1))));
+    var result = clock.evalAsync(Concurrent.<Void, Void, Unit, Unit>race(sleep(HOUR), sleep(Delay.ofMinutes(1))));
 
     clock.advance(Delay.ofMinutes(1));
 
     assertThat(result.get().getOrElseThrow()).isEqualTo(Either.right(Unit.unit()));
-    assertThat(clock.pendingTimers()).isZero();
+    assertThat(clock.pendingDelays()).isZero();
   }
 
   @Test
@@ -111,7 +112,7 @@ class TestClockTest {
       return attempt.timeoutFail(Delay.ofMinutes(1), () -> "timeout");
     });
 
-    var result = clock.eval(request.retry(3, HOUR).timed());
+    var result = clock.evalAsync(request.retry(3, HOUR).timed());
 
     for (int i = 0; i < 2; i++) {
       clock.advance(Delay.ofMinutes(1)); // the request times out
@@ -126,9 +127,9 @@ class TestClockTest {
 
   @Test
   void twoClocksAreIndependent() throws Exception {
-    var other = new TestClock();
-    var result = clock.eval(Program.<Void, Void>sleep(HOUR));
-    var otherResult = other.eval(Program.<Void, String>sleep(HOUR).andThen(failure("error")));
+    var other = TestClock.create();
+    var result = clock.evalAsync(Program.<Void, Void>sleep(HOUR));
+    var otherResult = other.evalAsync(Program.<Void, String>sleep(HOUR).andThen(failure("error")));
 
     other.advance(HOUR);
 
@@ -140,13 +141,13 @@ class TestClockTest {
 
   @Test
   void twoEvaluationsWithDifferentClocksCanShareAnExecutor() throws Exception {
-    var other = new TestClock();
+    var other = TestClock.create();
     var executor = Executors.newSingleThreadExecutor();
     try {
       Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
 
-      var result = ScopedValue.where(Scheduler.CURRENT, clock).call(() -> program.evalAsync(null, executor));
-      var otherResult = ScopedValue.where(Scheduler.CURRENT, other).call(() -> program.evalAsync(null, executor));
+      var result = ScopedValue.where(Scheduler.CURRENT, clock.scheduler()).call(() -> program.evalAsync(null, executor));
+      var otherResult = ScopedValue.where(Scheduler.CURRENT, other.scheduler()).call(() -> program.evalAsync(null, executor));
 
       // the second one runs in the same thread, once the first one has finished
       clock.advance(HOUR);
@@ -161,7 +162,7 @@ class TestClockTest {
 
   @Test
   void theClockStopsAtEachDelay() throws Exception {
-    var result = clock.eval(Program.<Void, Void>sleep(HOUR).andThen(sleep(HOUR)).timed());
+    var result = clock.evalAsync(Program.<Void, Void>sleep(HOUR).andThen(sleep(HOUR)).timed());
 
     clock.advance(Delay.ofHours(2));
 
@@ -172,10 +173,10 @@ class TestClockTest {
   @Test
   void timersThatExpireAtTheSameTimeRunInTheOrderTheyWereCreated() throws Exception {
     var calls = new ArrayList<Integer>();
-    clock.schedule(Delay.ofHours(2), () -> calls.add(4));
+    clock.scheduler().schedule(Delay.ofHours(2), () -> calls.add(4));
     for (int i = 1; i <= 3; i++) {
       var call = i;
-      clock.schedule(HOUR, () -> calls.add(call));
+      clock.scheduler().schedule(HOUR, () -> calls.add(call));
     }
 
     clock.advance(Delay.ofHours(2));
@@ -187,7 +188,7 @@ class TestClockTest {
   void runFailsWhenNothingCanWakeUpTheProgram() {
     assertThatThrownBy(() -> clock.run(Program.<Void, Void, Unit>never()))
         .isInstanceOf(AssertionError.class)
-        .hasMessageContaining("never happens");
+        .hasMessageContaining("can't wake up");
   }
 
   @Test
@@ -237,7 +238,7 @@ class TestClockTest {
 
   @Test
   void waitsForAProgramThatIsWorking() throws Exception {
-    var result = clock.eval(Program.<Void, Void>interruptibleTask(
+    var result = clock.evalAsync(Program.<Void, Void>interruptibleTask(
         Runnable::run, () -> Thread.sleep(200)) // real time
         .andThen(sleep(HOUR)).timed());
 
@@ -324,8 +325,66 @@ class TestClockTest {
     assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(1));
   }
 
+  @Test
+  void itsExecutorRunsALimitedNumberOfPrograms() throws Exception {
+    Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
+
+    var programs = Collections.nCopies(50, program);
+    var result = clock.run(Concurrent.parSequence(clock.executor(5), programs).timed());
+
+    assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(10));
+  }
+
+  @Test
+  void itsExecutorCanBeWrapped() throws Exception {
+    Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
+    var executor = clock.executor(1);
+    Executor wrapper = task -> executor.execute(task);
+
+    var result = clock.run(Concurrent.parZip(program, program, Integer::sum, wrapper).timed());
+
+    assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(2));
+  }
+
+  @Test
+  void runDoesNotWaitForTheDaemonsOfAProgramThatEnds() throws Exception {
+    var stop = new CountDownLatch(1);
+    try {
+      Program<Void, Void, Unit> working = Program.interruptibleTask(Runnable::run, () -> stop.await());
+
+      var result = clock.run(pipe(forkDaemon(working), _ -> success(1)));
+
+      assertThat(result).isEqualTo(Result.success(1));
+    } finally {
+      stop.countDown();
+    }
+  }
+
+  @Test
+  void aFiberWithAFinalizerThatSleepsCanBeCancelled() throws Exception {
+    Program<Void, Void, Unit> program = Program.<Void, Void, Unit>never().ensuring(sleep(HOUR));
+
+    var result = clock.run(pipe(
+        fork(program),
+        fiber -> pipe(sleep(HOUR), _ -> fiber.<Void, Void>cancel())).timed());
+
+    assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(2));
+  }
+
+  @Test
+  void itsExecutorNeedsAtLeastOneThread() {
+    assertThatThrownBy(() -> clock.executor(0)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void anExecutorOfAnotherClock() throws Exception {
+    var program = pipe(fork(delayed(HOUR, () -> 1), TestClock.create().executor(1)), fiber -> fiber.join());
+
+    assertThat(clock.run(program)).isEqualTo(Result.success(1));
+  }
+
   private void assertUsesTheClock(Program<Void, Void, Integer> program) throws Exception {
-    var result = clock.eval(program);
+    var result = clock.evalAsync(program);
 
     clock.advance(HOUR);
 

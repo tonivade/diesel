@@ -18,4 +18,6 @@ dependencies {
   api(libs.purefunAnnotation)
 
   implementation(libs.pcollections)
+
+  testImplementation(project(':diesel-test'))
 }

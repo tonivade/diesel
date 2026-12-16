@@ -62,7 +62,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 @MockitoSettings
 class ProgramTest {
 
-  private final TestClock clock = new TestClock();
+  private final TestClock clock = TestClock.create();
 
   @Test
   void shouldRepeat(@Mock TestDsl.Service service) {
@@ -246,7 +246,7 @@ class ProgramTest {
     var p1 = delayed(Delay.ofSeconds(20), () -> 10);
     var p2 = p1.timeout(Delay.ofSeconds(1));
 
-    var future = clock.eval(p2);
+    var future = clock.evalAsync(p2);
     clock.advance(Delay.ofSeconds(1));
 
     assertThatThrownBy(future::get)

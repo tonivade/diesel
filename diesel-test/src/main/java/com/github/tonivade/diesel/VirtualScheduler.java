@@ -4,37 +4,30 @@
  */
 package com.github.tonivade.diesel;
 
-import static com.github.tonivade.diesel.Fatal.sneakyThrow;
+import static java.util.Objects.requireNonNull;
 
+import java.util.ArrayDeque;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Queue;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A clock that only moves when the test advances it, so delays and timeouts don't wait.
- *
- * <p>It moves from one timer to the next, and only when all the programs are idle: each one has
- * finished, or waits for a delay or for another program. So a program sees the time at which its
- * delay expires, and everything it does then happens before the next timer.
- *
- * <p>A program that waits for something external, like a future completed by another library, looks
- * idle too, so the clock doesn't wait for it.
- *
- * <p>With an executor other than the default one, a program can be queued behind another that waits
- * for the clock to move, and there is no way to know if it's about to start. The clock gives it 50
- * milliseconds of real time, and then moves. So if the executor takes longer to start a program
- * that it could run, like in a very busy machine, the clock can move too early.
+ * The scheduler of {@link TestClock}. It counts the programs that are running, so it knows when all
+ * of them are waiting and the time can move.
  */
-final class TestClock implements Scheduler {
+@NullMarked
+final class VirtualScheduler implements Scheduler {
 
   private static final long MAX_WAIT = TimeUnit.SECONDS.toNanos(5);
   // how long a program has to be queued behind a waiting one to consider that it can't start
@@ -58,38 +51,10 @@ final class TestClock implements Scheduler {
   private long nextId;
 
   /**
-   * Evaluates the program, moving the clock each time all the programs are idle, until it ends. If
-   * the program throws an exception, it throws the same one.
+   * Moves the clock to the next timer and runs it, returns false if there isn't any.
    */
-  <S, E, T> Result<E, T> run(Program<S, E, T> program) throws Exception {
-    var future = eval(program);
-    awaitIdle();
-    while (!future.isDone()) {
-      if (!runNext(Long.MAX_VALUE)) {
-        throw new AssertionError("the program waits for something that never happens");
-      }
-      awaitIdle();
-    }
-    try {
-      return future.get();
-    } catch (ExecutionException e) {
-      return sneakyThrow(e.getCause() != null ? e.getCause() : e);
-    }
-  }
-
-  /**
-   * Evaluates the program in another thread, with this clock.
-   */
-  <S, E, T> CompletableFuture<Result<E, T>> eval(Program<S, E, T> program) {
-    var future = new CompletableFuture<Result<E, T>>();
-    execute(Concurrent.DEFAULT_EXECUTOR, () -> {
-      try {
-        future.complete(ScopedValue.where(CURRENT, this).call(() -> program.eval()));
-      } catch (Throwable error) {
-        future.completeExceptionally(error);
-      }
-    });
-    return future;
+  boolean runNext() {
+    return runNext(Long.MAX_VALUE);
   }
 
   /**
@@ -113,13 +78,21 @@ final class TestClock implements Scheduler {
    * Waits until no program can go on without moving the clock.
    */
   void awaitIdle() throws InterruptedException {
+    awaitIdleOr(() -> false);
+  }
+
+  /**
+   * Like {@link #awaitIdle()}, but it also returns once the condition is true. It's checked each
+   * time a program starts, waits, resumes or ends.
+   */
+  void awaitIdleOr(BooleanSupplier condition) throws InterruptedException {
     lock.lock();
     try {
       var start = System.nanoTime();
-      while (!isIdle()) {
+      while (!isIdle() && !condition.getAsBoolean()) {
         var remaining = MAX_WAIT - (System.nanoTime() - start);
         if (remaining <= 0) {
-          throw new AssertionError("the programs are still running: " + threads.keySet());
+          throw new AssertionError(describeRunning());
         }
         if (running == 0 && defaultPool.queued == 0 && customPool.waiting > 0) {
           // there is no way to know if a queued program is about to start, or if it needs the
@@ -193,6 +166,11 @@ final class TestClock implements Scheduler {
 
   @Override
   public void execute(Executor executor, Runnable task) {
+    if (executor instanceof BoundedExecutor bounded && bounded.isOwnedBy(this)) {
+      // it counts its own tasks
+      executor.execute(task);
+      return;
+    }
     var pool = enqueue(executor);
     try {
       executor.execute(() -> run(pool, task));
@@ -204,25 +182,39 @@ final class TestClock implements Scheduler {
 
   private void run(Pool pool, Runnable task) {
     var thread = Thread.currentThread();
-    // already counted if the executor runs the task in the thread that calls it
-    var nested = currentPool() != null;
+    // not null if the executor runs the task in a thread that is already counted, like the one that
+    // calls it. While the task runs, the thread belongs to the pool of the task
+    var outer = currentPool();
     update(() -> {
       pool.queued--;
-      if (!nested) {
-        threads.put(thread, pool);
+      threads.put(thread, pool);
+      if (outer == null) {
         running++;
       }
     });
     try {
       task.run();
     } finally {
-      if (!nested) {
-        update(() -> {
+      update(() -> {
+        if (outer == null) {
           threads.remove(thread);
           running--;
-        });
+        } else {
+          threads.put(thread, outer);
+        }
+      });
+    }
+  }
+
+  private String describeRunning() {
+    var message = new StringBuilder("the programs are still running after 5 seconds");
+    for (var thread : threads.keySet()) {
+      message.append("\n").append(thread);
+      for (var element : thread.getStackTrace()) {
+        message.append("\n\tat ").append(element);
       }
     }
+    return message.toString();
   }
 
   private boolean isIdle() {
@@ -286,6 +278,76 @@ final class TestClock implements Scheduler {
       timers.remove(entry);
     } finally {
       lock.unlock();
+    }
+  }
+
+  /**
+   * An executor with a limited number of threads. The clock knows when it has a free one, so it
+   * never has to guess if a queued task is about to start.
+   */
+  static final class BoundedExecutor implements Executor {
+
+    private final VirtualScheduler scheduler;
+    private final int threads;
+    private final ReentrantLock lock = new ReentrantLock();
+    // the tasks without a thread: the clock doesn't count them, they can't start yet
+    private final Queue<Runnable> queue = new ArrayDeque<>();
+    private int active;
+
+    BoundedExecutor(VirtualScheduler scheduler, int threads) {
+      if (threads <= 0) {
+        throw new IllegalArgumentException("threads must be a positive value");
+      }
+      this.scheduler = scheduler;
+      this.threads = threads;
+    }
+
+    @SuppressWarnings("ReferenceEquality")
+    private boolean isOwnedBy(VirtualScheduler other) {
+      return scheduler == other;
+    }
+
+    @Override
+    public void execute(Runnable task) {
+      requireNonNull(task);
+      lock.lock();
+      try {
+        if (active == threads) {
+          queue.add(task);
+          return;
+        }
+        active++;
+      } finally {
+        lock.unlock();
+      }
+      start(task);
+    }
+
+    private void start(Runnable task) {
+      // the next task is counted before this one ends, so the clock never sees both as idle
+      scheduler.execute(Concurrent.DEFAULT_EXECUTOR, () -> {
+        try {
+          task.run();
+        } finally {
+          startNext();
+        }
+      });
+    }
+
+    private void startNext() {
+      Runnable next;
+      lock.lock();
+      try {
+        next = queue.poll();
+        if (next == null) {
+          active--;
+        }
+      } finally {
+        lock.unlock();
+      }
+      if (next != null) {
+        start(next);
+      }
     }
   }
 
