@@ -7,7 +7,6 @@ plugins {
   id 'test-report-aggregation'
   alias(libs.plugins.errorprone) apply false
   alias(libs.plugins.nexus)
-  alias(libs.plugins.extraModuleInfo)
 }
 
 dependencies {
@@ -58,18 +57,6 @@ subprojects {
 
     withJavadocJar()
     withSourcesJar()
-  }
-
-  extraJavaModuleInfo {
-    module(
-      'com.github.tonivade:purefun-annotation',
-      'com.github.tonivade.purefun.annotation'
-    ) {
-      exports("com.github.tonivade.purefun")
-    }
-    
-    failOnMissingModuleInfo = true
-    failOnAutomaticModules = true
   }
 
   jacoco {
