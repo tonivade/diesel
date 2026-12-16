@@ -230,7 +230,7 @@ public final class Fiber<E, T> {
     var timedOut = new AtomicBoolean();
     var result = new CompletableFuture<Result<E, Program<S, E, T>>>();
 
-    var timer = DelayScheduler.schedule(delay, () -> {
+    var timer = Scheduler.current().schedule(delay, () -> {
       if (!work.isDone()) {
         timedOut.set(true);
         work.cancel(true);
@@ -240,7 +240,7 @@ public final class Fiber<E, T> {
     var _ = work.whenComplete((value, error) -> {
       // the program is done, so the timer isn't needed anymore: cancelled before completing the
       // result, so whoever waits for it doesn't find the timer still scheduled
-      timer.cancel(false);
+      timer.cancel();
 
       if (error == null) {
         // even if the timer expired: a value that was already produced must not be lost

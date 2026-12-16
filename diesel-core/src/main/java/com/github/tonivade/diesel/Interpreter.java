@@ -457,8 +457,10 @@ final class Interpreter {
   private static <S, E, T> CancelableFuture<Result<E, T>> start(
       @Nullable S state, Program<S, E, T> program, Executor executor,
       CancelToken token, CancelableFuture<Result<E, T>> future) {
+    // read here: the executor can run the program in a thread that doesn't inherit it
+    var scheduler = Scheduler.current();
     try {
-      executor.execute(() -> runForked(state, token, program, future));
+      executor.execute(() -> runForked(state, token, scheduler, program, future));
     } catch (Throwable e) {
       // claimed like runForked does: if a cancellation claimed it first, the future is already
       // completed as cancelled, and failing it again would overwrite how it ended
@@ -475,14 +477,16 @@ final class Interpreter {
    * Runs a forked program and completes its future.
    *
    * <p>The token is bound to {@link CancelToken#CURRENT} while the program runs, so the programs
-   * evaluated in a nested {@code eval}, like the forks of {@code par*}, are its children too.
+   * evaluated in a nested {@code eval}, like the forks of {@code par*}, are its children too. The
+   * {@link Scheduler} of the program that forks it is bound the same way.
    *
    * <p>The future is completed last, so whoever waits for it continues only when everything
    * related to the program is done: the forks it started and left running, cancelled through the
    * token, have stopped too; and its token doesn't listen to the parent anymore.
    */
   private static <S, E, T> void runForked(
-      @Nullable S state, CancelToken token, Program<S, E, T> program, CancelableFuture<Result<E, T>> future) {
+      @Nullable S state, CancelToken token, Scheduler scheduler, Program<S, E, T> program,
+      CancelableFuture<Result<E, T>> future) {
     if (!future.start()) {
       // cancelled before it started: its future is already completed
       return;
@@ -490,7 +494,9 @@ final class Interpreter {
     Result<E, T> result = null;
     Throwable error = null;
     try {
-      result = ScopedValue.where(CancelToken.CURRENT, token).call(() -> run(program, state, token));
+      result = ScopedValue.where(CancelToken.CURRENT, token)
+          .where(Scheduler.CURRENT, scheduler)
+          .call(() -> run(program, state, token));
     } catch (Throwable e) {
       error = e;
     }

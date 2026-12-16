@@ -43,28 +43,38 @@ class ConcurrentTest {
 
   Executor singleThreadExecutor = Executors.newSingleThreadExecutor();
 
+  TestClock clock = new TestClock();
+
   @Test
-  void shouldParallelize() {
+  void shouldParallelize() throws Exception {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 
-    var result = parZip(p1, p2, Tuple::new).timed().evalOrElseThrow();
+    var future = clock.eval(parZip(p1, p2, Tuple::new).timed());
+    clock.awaitTimers(2);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(2), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(2));
     assertThat(result.value())
       .isEqualTo(new Tuple<>(10, "hello"));
   }
 
   @Test
-  void shouldParallelizeWithSingleThreadExecutor() {
+  void shouldParallelizeWithSingleThreadExecutor() throws Exception {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 
-    var result = parZip(p1, p2, Tuple::new, singleThreadExecutor).timed().evalOrElseThrow();
+    var future = clock.eval(parZip(p1, p2, Tuple::new, singleThreadExecutor).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(4), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(4));
     assertThat(result.value())
       .isEqualTo(new Tuple<>(10, "hello"));
   }
@@ -74,23 +84,29 @@ class ConcurrentTest {
     var p1 = delayed(Delay.ofSeconds(5), () -> 10);
     var p2 = sleep(Delay.ofSeconds(2)).andThen(failure("error"));
 
-    var result = parZip(p1, p2, Tuple::new).timedResult().evalOrElseThrow();
+    var future = clock.eval(parZip(p1, p2, Tuple::new).timedResult());
+    clock.awaitTimers(2);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(2), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(2));
     assertThat(result.value())
       .isEqualTo(Result.failure("error"));
   }
 
   @Test
-  void shouldRace() {
+  void shouldRace() throws Exception {
     var p1 = never();
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 
-    var result = either(p1, p2).timed().evalOrElseThrow();
+    var future = clock.eval(either(p1, p2).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(2), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(2));
     assertThat(result.value())
       .isEqualTo(Either.right("hello"));
   }
@@ -165,59 +181,76 @@ class ConcurrentTest {
   }
 
   @Test
-  void shouldExecuteAllProgramsInParallel(@Mock Supplier<String> supplier) {
+  void shouldExecuteAllProgramsInParallel(@Mock Supplier<String> supplier) throws Exception {
     when(supplier.get()).thenReturn("hi!");
 
-    var result = parAll(
+    var future = clock.eval(parAll(
         delayed(Delay.ofSeconds(1), supplier),
         delayed(Delay.ofSeconds(2), supplier),
-        delayed(Delay.ofSeconds(3), supplier)).timed().evalOrElseThrow();
+        delayed(Delay.ofSeconds(3), supplier)).timed());
+    clock.awaitTimers(3);
+    clock.advance(Delay.ofSeconds(3));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(3), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(3));
     verify(supplier, times(3)).get();
   }
 
   @Test
-  void shouldExecuteAllProgramsWithSingleThreadExecutor(@Mock Supplier<String> supplier) {
+  void shouldExecuteAllProgramsWithSingleThreadExecutor(@Mock Supplier<String> supplier) throws Exception {
     when(supplier.get()).thenReturn("hi!");
 
-    var result = parAll(singleThreadExecutor,
+    var future = clock.eval(parAll(singleThreadExecutor,
         delayed(Delay.ofSeconds(1), supplier),
         delayed(Delay.ofSeconds(2), supplier),
-        delayed(Delay.ofSeconds(3), supplier)).timed().evalOrElseThrow();
+        delayed(Delay.ofSeconds(3), supplier)).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(1));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(3));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(6), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(6));
     verify(supplier, times(3)).get();
   }
 
   @Test
-  void shouldExecuteAllProgramsInParallelAndCollectsResult(@Mock Supplier<String> supplier) {
-    when(supplier.get()).thenReturn("1", "2", "3");
-
-    var result = parSequence(
-        delayed(Delay.ofSeconds(1), supplier),
-        delayed(Delay.ofSeconds(2), supplier),
-        delayed(Delay.ofSeconds(3), supplier)).timed().evalOrElseThrow();
+  void shouldExecuteAllProgramsInParallelAndCollectsResult() throws Exception {
+    var future = clock.eval(parSequence(
+        delayed(Delay.ofSeconds(1), () -> "1"),
+        delayed(Delay.ofSeconds(2), () -> "2"),
+        delayed(Delay.ofSeconds(3), () -> "3")).timed());
+    clock.awaitTimers(3);
+    clock.advance(Delay.ofSeconds(3));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(3), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(3));
     assertThat(result.value()).isEqualTo(List.of("1", "2", "3"));
-    verify(supplier, times(3)).get();
   }
 
   @Test
-  void shouldExecuteAllProgramsWithSingleThreadExecutorAndCollectsResult(@Mock Supplier<String> supplier) {
+  void shouldExecuteAllProgramsWithSingleThreadExecutorAndCollectsResult(@Mock Supplier<String> supplier) throws Exception {
     when(supplier.get()).thenReturn("1", "2", "3");
 
-    var result = parSequence(singleThreadExecutor,
+    var future = clock.eval(parSequence(singleThreadExecutor,
         delayed(Delay.ofSeconds(1), supplier),
         delayed(Delay.ofSeconds(2), supplier),
-        delayed(Delay.ofSeconds(3), supplier)).timed().evalOrElseThrow();
+        delayed(Delay.ofSeconds(3), supplier)).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(1));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(3));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(6), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(6));
     assertThat(result.value()).isEqualTo(List.of("1", "2", "3"));
     verify(supplier, times(3)).get();
   }

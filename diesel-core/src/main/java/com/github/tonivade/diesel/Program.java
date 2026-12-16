@@ -1025,7 +1025,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * @return a program that yields the result with the elapsed time
    */
   default Program<S, E, ElapsedTime<T>> timed() {
-    return timed(supply(System::nanoTime));
+    return timed(supply(() -> Scheduler.current().nanoTime()));
   }
 
   /**
@@ -1035,7 +1035,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * @return a program that yields the elapsed time and the original result
    */
   default Program<S, Void, ElapsedTime<Result<E, T>>> timedResult() {
-    return timedResult(supply(System::nanoTime));
+    return timedResult(supply(() -> Scheduler.current().nanoTime()));
   }
 
   /**
@@ -1678,8 +1678,8 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
       // completed directly on the scheduler thread: the program continues on the thread that waits
       // for it, not on an executor, and handing the completion to the executor of a fork could
       // queue it behind that waiting thread forever
-      var scheduled = DelayScheduler.schedule(delay, () -> callback.complete(Result.unit()));
-      return task(() -> scheduled.cancel(false));
+      var scheduled = Scheduler.current().schedule(delay, () -> callback.complete(Result.unit()));
+      return task(scheduled::cancel);
     });
   }
 

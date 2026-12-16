@@ -36,15 +36,22 @@ import org.mockito.junit.jupiter.MockitoSettings;
 @MockitoSettings
 class CombineTest {
 
+  private final TestClock clock = new TestClock();
+
   @Test
-  void shouldSerialize() {
+  void shouldSerialize() throws Exception {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 
-    var result = zip(p1, p2, Tuple::new).timed().evalOrElseThrow();
+    var future = clock.eval(zip(p1, p2, Tuple::new).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(4), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(4));
     assertThat(result.value())
       .isEqualTo(new Tuple<>(10, "hello"));
   }

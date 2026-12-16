@@ -62,6 +62,8 @@ import org.mockito.junit.jupiter.MockitoSettings;
 @MockitoSettings
 class ProgramTest {
 
+  private final TestClock clock = new TestClock();
+
   @Test
   void shouldRepeat(@Mock TestDsl.Service service) {
     when(service.operation()).thenReturn(Result.success(1));
@@ -209,13 +211,16 @@ class ProgramTest {
   }
 
   @Test
-  void shouldDelay() {
+  void shouldDelay() throws Exception {
     var duration = Delay.ofSeconds(2);
 
-    var result = delayed(duration, () -> 10).timed().evalOrElseThrow();
+    var future = clock.eval(delayed(duration, () -> 10).timed());
+    clock.awaitTimers(1);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(duration.toDuration(), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(2));
     assertThat(result.value())
       .isEqualTo(10);
   }
@@ -240,12 +245,16 @@ class ProgramTest {
   }
 
   @Test
-  void shouldTimeout() {
+  void shouldTimeout() throws Exception {
     var p1 = delayed(Delay.ofSeconds(20), () -> 10);
     var p2 = p1.timeout(Delay.ofSeconds(1));
 
-    assertThatThrownBy(() -> p2.evalOrElseThrow())
-      .isInstanceOf(TimeoutException.class);
+    var future = clock.eval(p2);
+    clock.awaitTimers(2);
+    clock.advance(Delay.ofSeconds(1));
+
+    assertThatThrownBy(future::get)
+      .hasCauseInstanceOf(TimeoutException.class);
   }
 
   @Test
@@ -321,24 +330,30 @@ class ProgramTest {
   }
 
   @Test
-  void shouldNotTimeout() {
+  void shouldNotTimeout() throws Exception {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = p1.timeout(Delay.ofSeconds(10));
 
-    var result = p2.evalOrElseThrow();
+    var future = clock.eval(p2);
+    clock.awaitTimers(2);
+    clock.advance(Delay.ofSeconds(2));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result).isEqualTo(10);
   }
 
   @Test
-  void shouldFailBeforeTimeout() {
+  void shouldFailBeforeTimeout() throws Exception {
     var p1 = sleep(Delay.ofSeconds(1)).andThen(failure("error"));
     var p2 = p1.timeout(Delay.ofSeconds(10));
 
-    var result = p2.timedResult().evalOrElseThrow();
+    var future = clock.eval(p2.timedResult());
+    clock.awaitTimers(2);
+    clock.advance(Delay.ofSeconds(1));
+    var result = future.get().getOrElseThrow();
 
     assertThat(result.duration())
-      .isCloseTo(Duration.ofSeconds(1), Duration.ofMillis(100));
+      .isEqualTo(Duration.ofSeconds(1));
     assertThat(result.value())
       .isEqualTo(Result.failure("error"));
   }

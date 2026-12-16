@@ -5,25 +5,33 @@
 package com.github.tonivade.diesel;
 
 import java.util.concurrent.Delayed;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Scheduler of the delays of {@link Program#sleep(Delay)}.
+ * The default {@link Scheduler}, with real time.
  *
  * <p>Unlike {@link java.util.concurrent.CompletableFuture#delayedExecutor}, it returns a handle to
  * cancel a delay, and a cancelled delay is removed right away, so a cancelled sleep doesn't stay
  * scheduled until its delay expires.
  */
-final class DelayScheduler {
+final class DelayScheduler implements Scheduler {
+
+  static final DelayScheduler INSTANCE = new DelayScheduler();
 
   private static final ScheduledThreadPoolExecutor SCHEDULER = create();
 
   private DelayScheduler() {}
 
-  static ScheduledFuture<?> schedule(Delay delay, Runnable action) {
-    return SCHEDULER.schedule(action, delay.nanos(), TimeUnit.NANOSECONDS);
+  @Override
+  public Scheduled schedule(Delay delay, Runnable action) {
+    var future = SCHEDULER.schedule(action, delay.nanos(), TimeUnit.NANOSECONDS);
+    return () -> future.cancel(false);
+  }
+
+  @Override
+  public long nanoTime() {
+    return System.nanoTime();
   }
 
   /**
