@@ -47,10 +47,11 @@ final class TestClock implements Scheduler {
       Comparator.comparingLong(Entry::time).thenComparingLong(Entry::id));
   // the threads that run programs of this clock, each one with the kind of its executor
   private final Map<Thread, Pool> threads = new HashMap<>();
-  // the default executor always has a thread for a new program, but any other one can be bounded.
+  // the default executor always has a thread for a new program. Any other one could be bounded, and
+  // there is no way to know, so a program queued in it may need the thread of one that is waiting.
   // Those are counted together: two of them can share their threads, like one that wraps another
-  private final Pool unbounded = new Pool();
-  private final Pool bounded = new Pool();
+  private final Pool defaultPool = new Pool();
+  private final Pool customPool = new Pool();
   private int running;
   private long changes;
   private long now;
@@ -120,7 +121,7 @@ final class TestClock implements Scheduler {
         if (remaining <= 0) {
           throw new AssertionError("the programs are still running: " + threads.keySet());
         }
-        if (running == 0 && unbounded.queued == 0 && bounded.waiting > 0) {
+        if (running == 0 && defaultPool.queued == 0 && customPool.waiting > 0) {
           // there is no way to know if a queued program is about to start, or if it needs the
           // thread of one that is waiting
           var before = changes;
@@ -225,14 +226,14 @@ final class TestClock implements Scheduler {
   }
 
   private boolean isIdle() {
-    return running == 0 && unbounded.queued == 0 && bounded.queued == 0;
+    return running == 0 && defaultPool.queued == 0 && customPool.queued == 0;
   }
 
   @SuppressWarnings("ReferenceEquality")
   private Pool enqueue(Executor executor) {
     lock.lock();
     try {
-      var pool = executor == Concurrent.DEFAULT_EXECUTOR ? unbounded : bounded;
+      var pool = executor == Concurrent.DEFAULT_EXECUTOR ? defaultPool : customPool;
       pool.queued++;
       changes++;
       return pool;
