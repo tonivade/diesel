@@ -119,6 +119,10 @@ public final class TestClock implements Clock.Service {
    * <p>The program has to end: with one that never does, like a {@code repeat} without a limit, the
    * clock moves forever. Use {@link #evalAsync(Program, Object)} and {@link #advance(Delay)} for it.
    *
+   * <p>If it throws an {@link AssertionError}, the program isn't cancelled: its finalizers don't
+   * run, and it goes on if what it waits for happens later. To cancel it, start it with
+   * {@link #evalAsync(Program, Object)} and cancel its future.
+   *
    * @param program the program to evaluate
    * @param state the context of the program
    * @param <S> the type of the state
@@ -221,6 +225,8 @@ public final class TestClock implements Clock.Service {
   /**
    * Creates an executor that runs a limited number of programs at the same time, to test programs
    * that use a bounded one. It doesn't need to be closed.
+   *
+   * <p>Use it only with the programs of this clock: for another one, it's like any other executor.
    *
    * @param threads the maximum number of programs running at the same time
    * @return a new executor

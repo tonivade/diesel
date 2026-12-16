@@ -32,6 +32,7 @@ import com.github.tonivade.diesel.internal.Scheduler;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
@@ -202,6 +203,47 @@ class TestClockTest {
     assertThatThrownBy(() -> clock.run(Program.<Void, Void, Unit>never()))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("can't wake up");
+  }
+
+  @Test
+  void runDoesNotCancelTheProgramWhenItFails() throws Exception {
+    var external = new CompletableFuture<Result<Void, Integer>>();
+    var released = new CountDownLatch(1);
+    Program<Void, Void, Integer> program = Program.<Void, Void, Integer>join(external)
+        .ensuring(Program.task(released::countDown));
+
+    assertThatThrownBy(() -> clock.run(program)).isInstanceOf(AssertionError.class);
+    clock.awaitIdle();
+    assertThat(released.getCount()).isEqualTo(1);
+
+    // it was still waiting, so it goes on
+    external.complete(Result.success(1));
+    assertThat(released.await(5, TimeUnit.SECONDS)).isTrue();
+  }
+
+  @Test
+  void aProgramThatWaitsForAnExternalFutureCanBeCancelled() throws Exception {
+    var released = new AtomicInteger();
+    Program<Void, Void, Integer> program = Program.<Void, Void, Integer>join(new CompletableFuture<>())
+        .ensuring(Program.task(released::incrementAndGet));
+
+    var future = clock.evalAsync(program);
+    clock.awaitIdle();
+
+    assertThat(future.cancel(true)).isTrue();
+    assertThat(released).hasValue(1);
+  }
+
+  @Test
+  void theForksOfAProgramThatEndsGoOnAfterRun() throws Exception {
+    var calls = new AtomicInteger();
+    Program<Void, Void, Integer> background = delayed(HOUR, calls::incrementAndGet);
+
+    clock.run(fork(background));
+    assertThat(calls).hasValue(0);
+
+    clock.advance(HOUR);
+    assertThat(calls).hasValue(1);
   }
 
   @Test
