@@ -25,6 +25,11 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A program that waits for something external, like a future completed by another library, looks
  * idle too, so the clock doesn't wait for it.
+ *
+ * <p>With an executor other than the default one, a program can be queued behind another that waits
+ * for the clock to move, and there is no way to know if it's about to start. The clock gives it 50
+ * milliseconds of real time, and then moves. So if the executor takes longer to start a program
+ * that it could run, like in a very busy machine, the clock can move too early.
  */
 final class TestClock implements Scheduler {
 
@@ -37,9 +42,12 @@ final class TestClock implements Scheduler {
   // by time, and then in the order they were created
   private final TreeSet<Entry> timers = new TreeSet<>(
       Comparator.comparingLong(Entry::time).thenComparingLong(Entry::id));
-  // the threads that run programs of this clock, each one with the state of its executor
+  // the threads that run programs of this clock, each one with the kind of its executor
   private final Map<Thread, Pool> threads = new HashMap<>();
-  private final Map<Executor, Pool> pools = new HashMap<>();
+  // the default executor always has a thread for a new program, but any other one can be bounded.
+  // Those are counted together: two of them can share their threads, like one that wraps another
+  private final Pool unbounded = new Pool();
+  private final Pool bounded = new Pool();
   private int running;
   private long changes;
   private long now;
@@ -100,7 +108,7 @@ final class TestClock implements Scheduler {
     try {
       var remaining = MAX_WAIT;
       while (!isIdle()) {
-        if (running == 0 && pools.values().stream().allMatch(Pool::canBeStuck)) {
+        if (running == 0 && unbounded.queued == 0 && bounded.waiting > 0) {
           // there is no way to know if a queued program is about to start, or if it needs the
           // thread of one that is waiting
           var before = changes;
@@ -207,13 +215,13 @@ final class TestClock implements Scheduler {
   }
 
   private boolean isIdle() {
-    return running == 0 && pools.values().stream().allMatch(pool -> pool.queued == 0);
+    return running == 0 && unbounded.queued == 0 && bounded.queued == 0;
   }
 
   private Pool enqueue(Executor executor) {
     lock.lock();
     try {
-      var pool = pools.computeIfAbsent(executor, Pool::new);
+      var pool = executor.equals(Concurrent.DEFAULT_EXECUTOR) ? unbounded : bounded;
       pool.queued++;
       changes++;
       return pool;
@@ -271,20 +279,9 @@ final class TestClock implements Scheduler {
 
   private record Entry(long time, long id, Runnable action) {}
 
-  // the programs of an executor that haven't started yet, and the ones that keep a thread waiting
+  // the programs that haven't started yet, and the ones that keep a thread waiting
   private static final class Pool {
-
-    private final Executor executor;
     private int queued;
     private int waiting;
-
-    private Pool(Executor executor) {
-      this.executor = executor;
-    }
-
-    // the default executor always has a thread for a new program
-    private boolean canBeStuck() {
-      return queued == 0 || (waiting > 0 && !executor.equals(Concurrent.DEFAULT_EXECUTOR));
-    }
   }
 }

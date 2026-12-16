@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -214,6 +215,27 @@ class TestClockTest {
       var result = clock.run(Concurrent.parSequence(executor, program, program, program, program, program).timed());
 
       assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(3));
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  @Test
+  void anExecutorThatSharesItsThreadsWithAnother() throws Exception {
+    var executor = Executors.newSingleThreadExecutor();
+    Executor wrapper = task -> executor.execute(task);
+    try {
+      Program<Void, Void, Integer> program = delayed(HOUR, () -> 1);
+
+      // the second one is queued behind the first one, although their executors are different
+      var result = clock.run(pipe(
+          fork(program, wrapper),
+          first -> pipe(
+              fork(program, executor),
+              second -> Combine.zip(first.join(), second.join(), Integer::sum))).timed());
+
+      assertThat(result.getOrElseThrow().value()).isEqualTo(2);
+      assertThat(result.getOrElseThrow().duration()).isEqualTo(Duration.ofHours(2));
     } finally {
       executor.shutdownNow();
     }
