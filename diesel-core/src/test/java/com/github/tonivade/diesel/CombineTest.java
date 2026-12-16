@@ -43,12 +43,7 @@ class CombineTest {
     var p1 = delayed(Delay.ofSeconds(2), () -> 10);
     var p2 = delayed(Delay.ofSeconds(2), () -> "hello");
 
-    var future = clock.eval(zip(p1, p2, Tuple::new).timed());
-    clock.awaitTimers(1);
-    clock.advance(Delay.ofSeconds(2));
-    clock.awaitTimers(1);
-    clock.advance(Delay.ofSeconds(2));
-    var result = future.get().getOrElseThrow();
+    var result = clock.run(zip(p1, p2, Tuple::new).timed()).getOrElseThrow();
 
     assertThat(result.duration())
       .isEqualTo(Duration.ofSeconds(4));

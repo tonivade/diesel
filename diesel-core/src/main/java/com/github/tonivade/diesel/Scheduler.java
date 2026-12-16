@@ -4,6 +4,9 @@
  */
 package com.github.tonivade.diesel;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+
 /**
  * The source of time of a program: runs the timers of {@link Program#sleep(Delay)} and
  * {@code timeout}, and measures the time of {@link Program#timed()}.
@@ -29,6 +32,22 @@ interface Scheduler {
    * A monotonic time in nanoseconds, like {@link System#nanoTime()}.
    */
   long nanoTime();
+
+  /**
+   * Waits for the future. The library waits here, and not directly on the future, so a virtual
+   * clock can know which programs are waiting.
+   */
+  default <T> T join(CompletableFuture<T> future) {
+    return future.join();
+  }
+
+  /**
+   * Runs the task in the executor. Like {@link #join}, it lets a virtual clock know which programs
+   * are running.
+   */
+  default void execute(Executor executor, Runnable task) {
+    executor.execute(task);
+  }
 
   @FunctionalInterface
   interface Scheduled {

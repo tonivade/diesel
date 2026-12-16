@@ -168,10 +168,10 @@ public final class Supervisor {
       }
       // from here on, every admitted program is in the scope
       if (await) {
-        scope.awaitForks();
+        scope.awaitForks(Scheduler.current());
       } else {
         scope.cancel();
-        scope.awaitForks();
+        scope.awaitForks(Scheduler.current());
       }
     });
   }
