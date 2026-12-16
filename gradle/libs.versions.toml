@@ -11,6 +11,7 @@ nullawayVersion = "0.14.4"
 compileTestingVersion = "0.24.0"
 purefunVersion = "5.3"
 pcollectionsVersion = "5.0.0"
+extraModuleInfoVersion = "1.14.2"
 
 [libraries]
 jspecify = { group = "org.jspecify", name = "jspecify", version.ref = "jspecifyVersion" }
@@ -30,3 +31,4 @@ pcollections = { group = "org.pcollections", name = "pcollections", version.ref 
 [plugins]
 errorprone = { id = "net.ltgt.errorprone", version.ref = "errorpronePluginVersion"}
 nexus = { id = "io.github.gradle-nexus.publish-plugin", version.ref = "nexusVersion" }
+extraModuleInfo = { id = "org.gradlex.extra-java-module-info", version.ref = "extraModuleInfoVersion" }
