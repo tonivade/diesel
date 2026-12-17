@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-2026, Antonio Gabriel Muñoz Conejo <me at tonivade dot es>
+ * Distributed under the terms of the MIT License
+ */
+/**
+ * A library to write programs as values and run them later, with typed errors and structured concurrency.
+ */
 module com.github.tonivade.diesel {
 
   // Kind is a supertype of Program, Resource and Source
