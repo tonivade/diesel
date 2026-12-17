@@ -22,7 +22,9 @@ dependencies {
   testImplementation(project(':diesel-test'))
 }
 
-// not part of the API
+// the internal package isn't part of the API. Its classes are read from the compiled ones
 javadoc {
   exclude 'com/github/tonivade/diesel/internal/**'
+  dependsOn classes
+  options.addStringOption('-patch-module', "com.github.tonivade.diesel=${sourceSets.main.java.classesDirectory.get().asFile}")
 }

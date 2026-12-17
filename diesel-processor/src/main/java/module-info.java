@@ -1,10 +1,10 @@
 module com.github.tonivade.diesel.processor {
 
-  requires static transitive org.jspecify;
-
-  requires java.compiler;
+  requires transitive java.compiler;
   requires com.github.tonivade.diesel;
-  requires transitive com.palantir.javapoet;
+  requires com.palantir.javapoet;
+
+  requires static org.jspecify;
 
   exports com.github.tonivade.diesel.processor;
 

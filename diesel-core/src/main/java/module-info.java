@@ -1,9 +1,12 @@
 module com.github.tonivade.diesel {
 
-  requires static com.github.tonivade.purefun.annotation;
+  // Kind is a supertype of Program, Resource and Source
+  requires transitive com.github.tonivade.purefun.annotation;
+  requires org.pcollections;
 
-  requires transitive org.pcollections;
-  requires transitive static org.jspecify;
+  requires static transitive org.jspecify;
+  // for the Generated annotation in the code of the annotation processor
+  requires static transitive java.compiler;
 
   exports com.github.tonivade.diesel;
   exports com.github.tonivade.diesel.function;
