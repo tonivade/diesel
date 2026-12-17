@@ -6,6 +6,7 @@ plugins {
   id 'jacoco-report-aggregation'
   id 'test-report-aggregation'
   alias(libs.plugins.errorprone) apply false
+  alias(libs.plugins.extraJavaModuleInfo) apply false
   alias(libs.plugins.nexus)
 }
 
@@ -38,9 +39,6 @@ allprojects {
   repositories {
     mavenLocal()
     mavenCentral()
-    maven {
-      url = 'https://central.sonatype.com/repository/maven-snapshots/'
-    }
   }
 }
 
@@ -50,6 +48,15 @@ subprojects {
   apply plugin: 'maven-publish'
   apply plugin: 'signing'
   apply plugin: 'net.ltgt.errorprone'
+  apply plugin: 'org.gradlex.extra-java-module-info'
+
+  // purefun 5.3 doesn't have a module-info
+  extraJavaModuleInfo {
+    failOnMissingModuleInfo = false
+    module('com.github.tonivade:purefun-annotation', 'com.github.tonivade.purefun.annotation') {
+      exportAllPackages()
+    }
+  }
 
   java {
     toolchain {
