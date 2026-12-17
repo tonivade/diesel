@@ -9,7 +9,7 @@ errorproneVersion = "2.53.0"
 errorpronePluginVersion = "5.2.0"
 nullawayVersion = "0.14.4"
 compileTestingVersion = "0.24.0"
-purefunVersion = "5.3.1"
+purefunVersion = "6.0-SNAPSHOT"
 pcollectionsVersion = "5.0.0"
 
 [libraries]
@@ -25,6 +25,7 @@ compileTesting = { group = "com.google.testing.compile", name = "compile-testing
 nullaway = { group = "com.uber.nullaway", name = "nullaway", version.ref = "nullawayVersion" }
 errorprone = { group = "com.google.errorprone", name = "error_prone_core", version.ref = "errorproneVersion" }
 purefunAnnotation = { group = "com.github.tonivade", name = "purefun-annotation", version.ref = "purefunVersion" }
+purefunTypeclasses = { group = "com.github.tonivade", name = "purefun-typeclasses", version.ref = "purefunVersion" }
 pcollections = { group = "org.pcollections", name = "pcollections", version.ref = "pcollectionsVersion" }
 
 [plugins]
