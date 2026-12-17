@@ -28,3 +28,10 @@ javadoc {
   dependsOn classes
   options.addStringOption('-patch-module', "com.github.tonivade.diesel=${sourceSets.main.java.classesDirectory.get().asFile}")
 }
+
+apply plugin: 'eclipse'
+
+// the tests aren't a module, so for Eclipse diesel-test is a normal library, like the rest of them
+eclipse.classpath.file.whenMerged {
+  entries.findAll { it.path == '/diesel-test' }.each { it.entryAttributes.remove('module') }
+}
