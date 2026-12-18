@@ -190,7 +190,8 @@ resource_zip_template = environment.from_string("""
  * <p>
  * Each resource is acquired after the previous one, and they are released in reverse order. If an
  * acquisition fails, the resources already acquired are released, the resources after it are not
- * acquired, and the resulting resource fails with that error.
+ * acquired, and the resulting resource fails with that error. If the finisher throws an
+ * exception, all of them are released, the last one first, and then the exception goes on.
  *
 {% for i in range(value) %} * @param r{{ i }} a resource to combine
 {% endfor %} * @param finisher the function used to combine the values
@@ -220,7 +221,9 @@ resource_parzip_template = environment.from_string("""
  * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
  * succeed, they are released in reverse order, the last one first, like with
  * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
- * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+ * are released, with that failure as their {@link Outcome}, and then the failure goes on. If the
+ * finisher throws an exception, all of them are released with it as their {@link Outcome}, the
+ * last one first, and then the exception goes on.
  *
  * <p>
  * If several fail, an exception goes on rather than an error, because an error can't keep the

@@ -821,7 +821,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -845,7 +846,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -871,7 +873,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -904,7 +907,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -941,7 +945,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -982,7 +987,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -1027,7 +1033,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine
@@ -1076,7 +1083,8 @@ public final class Combine {
    * <p>
    * Each resource is acquired after the previous one, and they are released in reverse order. If an
    * acquisition fails, the resources already acquired are released, the resources after it are not
-   * acquired, and the resulting resource fails with that error.
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
    *
    * @param r0 a resource to combine
    * @param r1 a resource to combine

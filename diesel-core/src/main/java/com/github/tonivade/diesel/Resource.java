@@ -20,8 +20,10 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Program.widen;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
+
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
+
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
@@ -29,7 +31,6 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-
 
 /**
  * A resource whose acquisition and release are managed together.
@@ -824,7 +825,6 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
       return Fiber.outcomeOf(fiber.future());
     }
   }
-
 
   // waits for all the acquisitions, and then the values, with all the releases, or the failure once
   // the ones acquired are released. Only the wait can be cancelled, with the Poll of the use
