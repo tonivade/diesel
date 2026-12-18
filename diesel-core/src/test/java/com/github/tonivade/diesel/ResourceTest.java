@@ -196,6 +196,22 @@ class ResourceTest {
     assertThat(released).hasValue(50_001);
   }
 
+  @Test
+  void aLongChainOfLocalReleasesWithoutOverflowingTheStack() {
+    var released = new AtomicInteger();
+    Resource<Integer, String, Integer> resource = Resource.make(
+        Program.<Integer, String, Integer>access(x -> x),
+        _ -> task(released::incrementAndGet));
+    for (int i = 0; i < 50_000; i++) {
+      resource = resource.local(x -> x + 1);
+    }
+
+    var result = resource.use(Program::success).eval(0);
+
+    assertThat(result).isEqualTo(Result.success(50_000));
+    assertThat(released).hasValue(1);
+  }
+
   private static Resource<Void, String, Integer> rightNested(int n, AtomicInteger released) {
     var leaf = Resource.<Void, String, Integer>make(
         success(n), _ -> task(released::incrementAndGet));

@@ -782,11 +782,13 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
   }
 
-  // acquires with the given environment, and the release keeps it, so it runs with the same one
+  // acquires with the given environment, and the release keeps it, so it runs with the same one.
+  // The release is built lazily, like the acquisition, or a long chain of local would nest a Java
+  // call for each step when it's released, and overflow the stack
   private <R> Program<R, E, Tuple2<A, Release<R>>> acquireWith(Poll poll, S environment) {
     return acquire.apply(poll).<R>provide(environment).map(ta -> {
       Release<S> release = ta.second();
-      Release<R> provided = outcome -> release.apply(outcome).provide(environment);
+      Release<R> provided = outcome -> suspend(() -> release.apply(outcome)).provide(environment);
       return tuple(ta.first(), provided);
     });
   }
