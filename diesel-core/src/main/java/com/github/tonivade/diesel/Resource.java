@@ -20,10 +20,8 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Program.widen;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
-
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
-
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
@@ -354,9 +352,6 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
     requireNonNull(value);
     return new Resource<>(poll -> awaitAll(poll, copy, value));
   }
-
-
-
 
   /**
    * Tries this resource first and falls back to another resource if acquisition fails.
