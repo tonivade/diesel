@@ -1564,6 +1564,24 @@ class ResourceTest {
   }
 
   @Test
+  void zipAcquiresNineResourcesInOrderAndReleasesThemInReverseOrder() {
+    var result = Combine.zip(
+            resource("1"), resource("2"), resource("3"), resource("4"), resource("5"),
+            resource("6"), resource("7"), resource("8"), resource("9"),
+            (a, b, c, d, e, f, g, h, i) -> a + b + c + d + e + f + g + h + i)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("123456789"));
+    assertThat(log).containsExactly(
+        "acquire 1", "acquire 2", "acquire 3", "acquire 4", "acquire 5",
+        "acquire 6", "acquire 7", "acquire 8", "acquire 9",
+        "use 123456789",
+        "release 9", "release 8", "release 7", "release 6", "release 5",
+        "release 4", "release 3", "release 2", "release 1");
+  }
+
+  @Test
   void zipReleasesTheAcquiredResourcesAndStopsWhenOneFails() {
     var result = Combine.zip(
             resource("a"), Resource.<Void, String, String>eval(failure("boom")), resource("c"),

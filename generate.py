@@ -201,13 +201,13 @@ resource_zip_template = environment.from_string("""
  * @return a new resource with the combined value
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> zip(
-  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
-  return {% for i in range(value - 1) %}r{{ i }}.flatMap(_{{ i }} -> 
-    {% endfor %}
-    r{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}))
-    {% for i in range(value - 1) %}){% endfor %};
-}
+{% for i in range(value) %}    Resource<S, E, T{{ i }}> r{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+{% if value <= 3 %}  return {% for i in range(value - 1) %}r{{ i }}.flatMap(_{{ i }} -> {% endfor %}r{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %})){% for i in range(value - 1) %}){% endfor %};
+{% else %}  return r0.flatMap(_0 ->
+{% for i in range(1, value - 1) %}      r{{ i }}.flatMap(_{{ i }} ->
+{% endfor %}      r{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %})){% for i in range(value - 1) %}){% endfor %};
+{% endif %}}
 """)
 
 resource_parzip_template = environment.from_string("""
