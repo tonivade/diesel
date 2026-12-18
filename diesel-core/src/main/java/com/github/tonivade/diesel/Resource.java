@@ -174,6 +174,27 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
   }
 
   /**
+   * Composes this resource with another one that needs the value of this one as its environment,
+   * like a repository that needs a database.
+   *
+   * <p>It's the same as {@code flatMap(a -> next.provide(a))}: the next resource is acquired after
+   * this one, with the acquired value as its environment, and it's released before this one. If
+   * acquiring the next resource fails, or throws an exception, this one is released before the
+   * failure is propagated.
+   *
+   * <p>To use the same value in more than one resource, use {@link #flatMap(Function)} instead, so
+   * it's acquired only once: {@code database.flatMap(db -> repository.provide(db).combine(audit.provide(db)))}.
+   *
+   * @param next the resource that needs the value of this one as its environment
+   * @param <B> the type of the value of the next resource
+   * @return a resource with the value of the next resource and the environment of this one
+   */
+  public <B> Resource<S, E, B> andThen(Resource<? super A, E, B> next) {
+    requireNonNull(next);
+    return flatMap(next::provide);
+  }
+
+  /**
    * Recovers from an acquisition error by creating another resource.
    *
    * <p>If this resource is acquired successfully, the mapper is not evaluated. If acquisition
@@ -191,6 +212,41 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
       var next = mapper.apply(e);
       return next.acquire.apply(poll);
     }));
+  }
+
+  /**
+   * Acquires this resource with an environment derived from the environment of the program that
+   * uses it, like {@link Program#local(Function)}.
+   *
+   * <p>The mapper is called once each time the resource is acquired, and the release runs with
+   * the same environment as the acquisition, even if the mapper would return another one by then.
+   * The program that uses the value runs with its own environment, not with the derived one.
+   *
+   * <p>If the mapper throws an exception, nothing is acquired and the exception is propagated.
+   *
+   * @param mapper the function that creates the environment of this resource from the current one
+   * @param <R> the type of the environment of the program that uses the resource
+   * @return a resource that acquires and releases this one with the environment created by the mapper
+   * @see #provide(Object)
+   */
+  public <R> Resource<R, E, A> local(Function<? super R, ? extends S> mapper) {
+    requireNonNull(mapper);
+    return new Resource<>(poll -> Program.<R, E, S>access(mapper).flatMap(
+        environment -> acquireWith(poll, environment)));
+  }
+
+  /**
+   * Acquires and releases this resource with the given environment, ignoring the environment of the
+   * program that uses it. Like {@link #local(Function)} with a mapper that always returns the given
+   * environment.
+   *
+   * @param environment the environment of this resource
+   * @param <R> the type of the environment of the program that uses the resource
+   * @return a resource that acquires and releases this one with the given environment
+   * @see #local(Function)
+   */
+  public <R> Resource<R, E, A> provide(S environment) {
+    return local(_ -> environment);
   }
 
   /**
@@ -720,6 +776,15 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         }),
         ta.second())
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
+  }
+
+  // acquires with the given environment, and the release keeps it, so it runs with the same one
+  private <R> Program<R, E, Tuple2<A, Release<R>>> acquireWith(Poll poll, S environment) {
+    return acquire.apply(poll).<R>provide(environment).map(ta -> {
+      Release<S> release = ta.second();
+      Release<R> provided = outcome -> release.apply(outcome).provide(environment);
+      return tuple(ta.first(), provided);
+    });
   }
 
   // if the program doesn't succeed, runs the release of the resource already acquired with that

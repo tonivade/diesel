@@ -1053,6 +1053,161 @@ class ResourceTest {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // environment: local, provide and andThen
+  // ---------------------------------------------------------------------------------------------
+
+  @Test
+  void localAcquiresWithADerivedEnvironment() {
+    Resource<String, String, String> connection = connection();
+
+    var result = connection.local(Config::url).use(this::useWithAnyEnvironment).eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db", "use connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void theMapperOfLocalIsCalledOncePerAcquisition() {
+    var calls = new AtomicInteger();
+    Resource<Config, String, String> resource = connection().local(config -> {
+      calls.incrementAndGet();
+      return config.url();
+    });
+
+    resource.use(this::useWithAnyEnvironment).eval(new Config("db"));
+    resource.use(this::useWithAnyEnvironment).eval(new Config("other"));
+
+    assertThat(calls).hasValue(2);
+    assertThat(log).contains("release connection to db in db", "release connection to other in other");
+  }
+
+  @Test
+  void theUseRunsWithItsOwnEnvironment() {
+    Resource<Config, String, String> resource = connection().local(Config::url);
+
+    var result = resource.use(_ -> Program.<Config, String, Config>access(config -> config))
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success(new Config("db")));
+  }
+
+  @Test
+  void theReleaseRunsWithTheEnvironmentOfTheAcquisitionEvenIfTheSourceChanges() {
+    var current = new AtomicReference<>("db");
+    Resource<AtomicReference<String>, String, String> resource = connection().local(AtomicReference::get);
+
+    // the mapper would give another environment now, but the release keeps the one of the acquisition
+    var result = resource.use(value -> pipe(task(() -> current.set("other")), _ -> useWithAnyEnvironment(value)))
+        .eval(current);
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).endsWith("release connection to db in db");
+  }
+
+  @Test
+  void localReleasesWithItsEnvironmentWhenTheUseThrows() {
+    Resource<Config, String, String> resource = connection().local(Config::url);
+
+    var program = resource.use(_ -> Program.<Config, String, String>raise(IllegalStateException::new));
+
+    assertThatThrownBy(() -> program.eval(new Config("db"))).isInstanceOf(IllegalStateException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void nothingIsAcquiredWhenTheMapperOfLocalThrows() {
+    Resource<Config, String, String> resource = connection().local(_ -> {
+      throw new IllegalStateException("no url");
+    });
+
+    var program = resource.use(this::useWithAnyEnvironment);
+
+    assertThatThrownBy(() -> program.eval(new Config("db")))
+        .isInstanceOf(IllegalStateException.class).hasMessage("no url");
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void provideIgnoresTheEnvironmentOfTheUse() {
+    Resource<Void, String, String> resource = connection().provide("db");
+
+    var result = resource.use(this::useWithAnyEnvironment).eval();
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db", "use connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenAcquiresTheNextResourceWithTheValueAsItsEnvironment() {
+    Resource<String, String, String> repository = repository("users");
+
+    var result = connection().andThen(repository).use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.success("users in connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db",
+        "acquire users in connection to db",
+        "use users in connection to db",
+        "release users in connection to db",
+        "release connection to db in db");
+  }
+
+  @Test
+  void andThenReleasesTheFirstResourceWhenTheNextOneFails() {
+    Resource<String, String, String> failing = Resource.eval(failure("no table"));
+
+    var result = connection().andThen(failing).use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.failure("no table"));
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenReleasesTheFirstResourceWhenTheNextOneThrows() {
+    Resource<String, String, String> throwing = Resource.eval(raise(IllegalStateException::new));
+
+    var program = connection().andThen(throwing).use(this::useWithAnyEnvironment);
+
+    assertThatThrownBy(() -> program.eval("db")).isInstanceOf(IllegalStateException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenChainsSeveralResources() {
+    Resource<Config, String, String> chain = connection().local(Config::url)
+        .andThen(repository("users"))
+        .andThen(repository("cache"));
+
+    var result = chain.use(this::useWithAnyEnvironment).eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("cache in users in connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db",
+        "acquire users in connection to db",
+        "acquire cache in users in connection to db",
+        "use cache in users in connection to db",
+        "release cache in users in connection to db",
+        "release users in connection to db",
+        "release connection to db in db");
+  }
+
+  @Test
+  void flatMapSharesAValueBetweenResources() {
+    Resource<String, String, String> both = connection().flatMap(connection -> repository("users")
+        .<String>provide(connection)
+        .combine(repository("audit").provide(connection))
+        .map(tuple -> tuple.first() + " and " + tuple.second()));
+
+    var result = both.use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.success("users in connection to db and audit in connection to db"));
+    assertThat(log).containsOnlyOnce("acquire connection to db");
+    assertThat(log.getLast()).isEqualTo("release connection to db in db");
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // helpers
   // ---------------------------------------------------------------------------------------------
 
@@ -1087,6 +1242,34 @@ class ResourceTest {
             task(() -> started.complete(null)),
             _ -> Program.<Void, String, Unit>never())
         .ensuring(task(() -> log.add("worker stopped")));
+  }
+
+  record Config(String url) {}
+
+  // a resource that needs a url as its environment, and whose release logs the environment it sees
+  private Resource<String, String, String> connection() {
+    return Resource.make(
+        Program.<String, String, String>access(url -> {
+          log.add("acquire connection to " + url);
+          return "connection to " + url;
+        }),
+        value -> Program.<String, Void>inspect(url -> log.add("release " + value + " in " + url)));
+  }
+
+  // a resource that needs a connection as its environment
+  private Resource<String, String, String> repository(String name) {
+    return Resource.make(
+        Program.<String, String, String>access(connection -> {
+          log.add("acquire " + name + " in " + connection);
+          return name + " in " + connection;
+        }),
+        value -> task(() -> log.add("release " + value)));
+  }
+
+  private <S> Program<S, String, String> useWithAnyEnvironment(String value) {
+    return pipe(
+        task(() -> log.add("use " + value)),
+        _ -> success(value));
   }
 
   private Resource<Void, String, String> resource(String name) {
