@@ -20,10 +20,8 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Program.widen;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
-
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
-
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
@@ -187,11 +185,12 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * failure is propagated.
    *
    * <p>Unlike {@link Program#andThen(Program)}, which ignores the value of the first program, the
-   * value of this resource is the environment of the next one: to acquire two independent
-   * resources, use {@link #combine(Resource)}.
+   * value of this resource is the environment of the next one: to acquire independent resources,
+   * use {@link Combine#zip(Resource, Resource, com.github.tonivade.diesel.function.Finisher2)}.
    *
    * <p>To use the same value in more than one resource, use {@link #flatMap(Function)} instead, so
-   * it's acquired only once: {@code database.flatMap(db -> repository.provide(db).combine(audit.provide(db)))}.
+   * it's acquired only once:
+   * {@code database.flatMap(db -> zip(repository.provide(db), audit.provide(db), Services::new))}.
    *
    * @param next the resource that needs the value of this one as its environment
    * @param <B> the type of the value of the next resource
@@ -330,20 +329,6 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
           return next.acquire.apply(poll);
         },
         ta -> acquireNext(poll, ta, mapper)));
-  }
-
-  /**
-   * Combines this resource with another resource.
-   *
-   * <p>Both resources are acquired before the resulting resource is used. The second resource
-   * is released before the first one.
-   *
-   * @param other the resource to combine with this one
-   * @param <B> the type of the other resource
-   * @return a resource containing both acquired values as a tuple
-   */
-  public <B> Resource<S, E, Tuple2<A, B>> combine(Resource<S, E, B> other) {
-    return flatMap(a -> other.map(b -> tuple(a, b)));
   }
 
   // waits for the acquisitions forked by Concurrent.parZip, which documents how it behaves, and

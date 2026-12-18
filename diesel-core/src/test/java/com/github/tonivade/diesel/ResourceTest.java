@@ -385,9 +385,9 @@ class ResourceTest {
   }
 
   @Test
-  void combineKeepsBothOpenWhileUsed() {
-    var result = resource("a").combine(resource("b"))
-        .use(t -> use(t.first() + t.second()))
+  void zipKeepsBothOpenWhileUsed() {
+    var result = Combine.zip(resource("a"), resource("b"), String::concat)
+        .use(this::use)
         .eval();
 
     assertThat(result).isEqualTo(Result.success("ab"));
@@ -1312,10 +1312,10 @@ class ResourceTest {
 
   @Test
   void flatMapSharesAValueBetweenResources() {
-    Resource<String, String, String> both = connection().flatMap(connection -> repository("users")
-        .<String>provide(connection)
-        .combine(repository("audit").provide(connection))
-        .map(tuple -> tuple.first() + " and " + tuple.second()));
+    Resource<String, String, String> both = connection().flatMap(connection -> Combine.zip(
+        repository("users").<String>provide(connection),
+        repository("audit").<String>provide(connection),
+        (users, audit) -> users + " and " + audit));
 
     var result = both.use(this::useWithAnyEnvironment).eval("db");
 
@@ -1740,7 +1740,7 @@ class ResourceTest {
     Resource<Void, String, String> slower = Resource.eval(Combine.delayed(Delay.ofHours(2), () -> "slower"));
 
     var parallel = TestClock.create().run(parZip(slow, slower, Tuple2::tuple).use(Program::success).timed());
-    var sequential = TestClock.create().run(slow.combine(slower).use(Program::success).timed());
+    var sequential = TestClock.create().run(Combine.zip(slow, slower, Tuple2::tuple).use(Program::success).timed());
 
     assertThat(parallel.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(2));
     assertThat(sequential.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(3));
