@@ -39,7 +39,7 @@ public final class Combine {
 
   private Combine() {}
 
-  // BEGIN GENERATED pipe (generate.py)
+  // BEGIN GENERATED pipe (generate.py, do not edit)
   /**
    * Executes the given program and passes its result to the next function, which returns
    * the next program to execute, and so on, returning the result of the last one.
@@ -293,7 +293,7 @@ public final class Combine {
   }
   // END GENERATED pipe
 
-  // BEGIN GENERATED chain (generate.py)
+  // BEGIN GENERATED chain (generate.py, do not edit)
   /**
    * Executes the given program and transforms its result by applying the given functions
    * in order, each one receiving the result of the previous one.
@@ -547,7 +547,7 @@ public final class Combine {
   }
   // END GENERATED chain
 
-  // BEGIN GENERATED zip (generate.py)
+  // BEGIN GENERATED zip (generate.py, do not edit)
   /**
    * Executes the given programs sequentially and combines their results using the finisher function.
    * <p>
@@ -850,7 +850,7 @@ public final class Combine {
   }
   // END GENERATED zip
 
-  // BEGIN GENERATED zip resources (generate.py)
+  // BEGIN GENERATED zip resources (generate.py, do not edit)
   /**
    * Acquires the given resources sequentially and combines their values using the finisher function.
    * <p>

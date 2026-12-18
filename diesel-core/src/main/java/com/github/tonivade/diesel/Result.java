@@ -6,7 +6,7 @@ package com.github.tonivade.diesel;
 
 import static com.github.tonivade.diesel.Fatal.sneakyThrow;
 import static java.util.function.Function.identity;
-
+import com.github.tonivade.diesel.function.CheckedSupplier;
 import com.github.tonivade.diesel.function.Finisher2;
 import com.github.tonivade.diesel.function.Finisher3;
 import com.github.tonivade.diesel.function.Finisher4;
@@ -15,15 +15,12 @@ import com.github.tonivade.diesel.function.Finisher6;
 import com.github.tonivade.diesel.function.Finisher7;
 import com.github.tonivade.diesel.function.Finisher8;
 import com.github.tonivade.diesel.function.Finisher9;
-import com.github.tonivade.diesel.function.CheckedSupplier;
-
 import java.util.Collection;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Stream;
-
 import org.pcollections.PSequence;
 import org.pcollections.TreePVector;
 
@@ -97,7 +94,7 @@ public sealed interface Result<F, S> {
     }
   }
 
-  // BEGIN GENERATED zip (generate.py)
+  // BEGIN GENERATED zip (generate.py, do not edit)
   /**
    * Combines the given results using the finisher function if all of them are successful.
    * <p>

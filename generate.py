@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import jinja2
 
 environment = jinja2.Environment()
@@ -276,11 +278,21 @@ public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resourc
 }
 """)
 
-for i in range(2, 10):
-  with open(f"diesel-core/src/main/java/com/github/tonivade/diesel/function/Finisher{i}.java", 'w') as file:
-    file.write(finisher_template.render(value=i))
+# relative to this script, so it can run from any directory
+SOURCES = Path(__file__).resolve().parent / "diesel-core/src/main/java/com/github/tonivade/diesel"
 
-SOURCES = "diesel-core/src/main/java/com/github/tonivade/diesel/"
+# UTF-8 and \n line endings, whatever the defaults of the system: the sources have non-ASCII
+# characters, like the copyright headers
+def read(path):
+  with open(path, encoding="utf-8") as file:
+    return file.read()
+
+def write(path, text):
+  with open(path, "w", encoding="utf-8", newline="\n") as file:
+    file.write(text)
+
+for i in range(2, 10):
+  write(SOURCES / f"function/Finisher{i}.java", finisher_template.render(value=i))
 
 # each section is filled in its file, between the BEGIN and END markers, with each template for
 # every arity, from 2 to 9: several templates in a section are interleaved, arity by arity
@@ -302,9 +314,8 @@ def render(templates):
   return "\n\n".join(indent(template.render(value=i).strip("\n")) for i in range(2, 10) for template in templates)
 
 def fill(path, name, content):
-  with open(path) as file:
-    source = file.read()
-  begin = f"  // BEGIN GENERATED {name} (generate.py)\n"
+  source = read(path)
+  begin = f"  // BEGIN GENERATED {name} (generate.py, do not edit)\n"
   end = f"  // END GENERATED {name}\n"
   if source.count(begin) != 1 or source.count(end) != 1:
     raise SystemExit(f"{path}: expected one pair of markers for {name}")
@@ -312,8 +323,7 @@ def fill(path, name, content):
   finish = source.index(end)
   if finish < start:
     raise SystemExit(f"{path}: the markers of {name} are in the wrong order")
-  with open(path, "w") as file:
-    file.write(source[:start] + content + "\n" + source[finish:])
+  write(path, source[:start] + content + "\n" + source[finish:])
 
 for file, name, templates in SECTIONS:
-  fill(SOURCES + file, name, render(templates))
+  fill(SOURCES / file, name, render(templates))

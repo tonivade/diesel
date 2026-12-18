@@ -649,7 +649,7 @@ public final class Concurrent {
     return list;
   }
 
-  // BEGIN GENERATED parZip (generate.py)
+  // BEGIN GENERATED parZip (generate.py, do not edit)
   /**
    * Executes the given programs in parallel using the provided executor and combines their results
    * using the finisher function.
@@ -1067,7 +1067,7 @@ public final class Concurrent {
   }
   // END GENERATED parZip
 
-  // BEGIN GENERATED parZip default executor (generate.py)
+  // BEGIN GENERATED parZip default executor (generate.py, do not edit)
   /**
    * Executes the given programs in parallel using virtual threads and combines their results
    * using the finisher function.
@@ -1385,7 +1385,7 @@ public final class Concurrent {
   }
   // END GENERATED parZip default executor
 
-  // BEGIN GENERATED parZip resources (generate.py)
+  // BEGIN GENERATED parZip resources (generate.py, do not edit)
   /**
    * Acquires the given resources in parallel using the provided executor and combines their values
    * using the finisher function.
