@@ -1341,7 +1341,7 @@ class ResourceTest {
   }
 
   @Test
-  void parZipReleasesTheOtherResourceBeforeThisOne() {
+  void parZipReleasesTheSecondResourceBeforeTheFirst() {
     var result = parZip(resource("a"), resource("b"), Tuple2::tuple)
         .use(tuple -> use(tuple.first() + tuple.second()))
         .eval();
@@ -1352,7 +1352,7 @@ class ResourceTest {
   }
 
   @Test
-  void parZipReleasesThisResourceWhenTheOtherFails() {
+  void parZipReleasesTheFirstResourceWhenTheSecondFails() {
     var result = parZip(
             resource("a"),
             Resource.<Void, String, String>eval(failure("boom")),
@@ -1365,7 +1365,7 @@ class ResourceTest {
   }
 
   @Test
-  void parZipReleasesTheOtherResourceWhenThisOneFails() {
+  void parZipReleasesTheSecondResourceWhenTheFirstFails() {
     var result = parZip(
             Resource.<Void, String, String>eval(failure("boom")),
             resource("b"),
@@ -1378,7 +1378,7 @@ class ResourceTest {
   }
 
   @Test
-  void parZipReleasesTheAcquiredResourceWhenTheOtherThrows() {
+  void parZipReleasesTheFirstResourceWhenTheSecondThrows() {
     var program = parZip(
             resource("a"),
             Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))),
@@ -1390,7 +1390,7 @@ class ResourceTest {
   }
 
   @Test
-  void theReleaseOfParZipGetsTheFailureOfTheOtherAcquisition() {
+  void theReleaseOfTheFirstResourceOfParZipGetsTheFailureOfTheSecond() {
     var result = parZip(
             transaction("a"),
             Resource.<Void, String, String>eval(failure("boom")),
@@ -1403,7 +1403,7 @@ class ResourceTest {
   }
 
   @Test
-  void whenBothAcquisitionsOfParZipFailTheErrorOfThisOneGoesOn() {
+  void whenBothAcquisitionsOfParZipFailTheFirstErrorGoesOn() {
     var result = parZip(
             Resource.<Void, String, String>eval(failure("first")),
             Resource.<Void, String, String>eval(failure("second")),
@@ -1415,7 +1415,7 @@ class ResourceTest {
   }
 
   @Test
-  void whenBothAcquisitionsOfParZipThrowTheOtherExceptionIsSuppressed() {
+  void whenBothAcquisitionsOfParZipThrowTheSecondExceptionIsSuppressed() {
     var program = parZip(
             Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
             Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("second"))),
@@ -1455,7 +1455,7 @@ class ResourceTest {
   }
 
   @Test
-  void aPolledWaitInParZipCanBeCancelledAndTheOtherResourceIsReleased() {
+  void aPolledWaitInTheSecondResourceOfParZipCanBeCancelledAndTheFirstIsReleased() {
     var waiting = new CompletableFuture<Void>();
     var program = parZip(resource("a"), waitingForever(waiting), Tuple2::tuple).use(tuple -> use(tuple.first()));
 
@@ -1468,7 +1468,7 @@ class ResourceTest {
   }
 
   @Test
-  void aCancelledParZipStopsThePolledWaitWithoutWaitingForTheOtherAcquisition() throws Exception {
+  void aCancelledParZipStopsThePolledWaitOfTheSecondWithoutWaitingForTheFirst() throws Exception {
     var acquiringA = new CompletableFuture<Void>();
     var gate = new CompletableFuture<Void>();
     var waitingB = new CompletableFuture<Void>();
@@ -1500,7 +1500,7 @@ class ResourceTest {
   }
 
   @Test
-  void anExceptionOfTheReleaseReplacesTheErrorOfTheOtherAcquisition() {
+  void anExceptionOfTheFirstReleaseReplacesTheErrorOfTheSecondAcquisition() {
     Resource<Void, String, String> throwingRelease = Resource.make(
         success("a"), _ -> raise(() -> new IllegalStateException("release")));
 
@@ -1514,7 +1514,7 @@ class ResourceTest {
   }
 
   @Test
-  void anExceptionOfTheReleaseIsSuppressedByTheExceptionOfTheOtherAcquisition() {
+  void anExceptionOfTheFirstReleaseIsSuppressedByTheExceptionOfTheSecondAcquisition() {
     Resource<Void, String, String> throwingRelease = Resource.make(
         success("a"), _ -> raise(() -> new IllegalArgumentException("release")));
 
@@ -1531,7 +1531,7 @@ class ResourceTest {
   }
 
   @Test
-  void whenThisAcquisitionFailsAndTheOtherThrowsTheExceptionGoesOn() {
+  void whenTheFirstAcquisitionOfParZipFailsAndTheSecondThrowsTheExceptionGoesOn() {
     var program = parZip(
             Resource.<Void, String, String>eval(failure("first")),
             Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))),
@@ -1542,7 +1542,7 @@ class ResourceTest {
   }
 
   @Test
-  void whenThisAcquisitionThrowsAndTheOtherFailsTheExceptionGoesOn() {
+  void whenTheFirstAcquisitionOfParZipThrowsAndTheSecondFailsTheExceptionGoesOn() {
     var program = parZip(
             Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
             Resource.<Void, String, String>eval(failure("second")),
