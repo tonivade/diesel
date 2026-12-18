@@ -17,15 +17,19 @@ import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.tonivade.diesel.test.TestClock;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -194,6 +198,22 @@ class ResourceTest {
     assertThat(rightNested(50_000, released).use(Program::success).eval())
         .isEqualTo(Result.success(0));
     assertThat(released).hasValue(50_001);
+  }
+
+  @Test
+  void aLongChainOfLocalReleasesWithoutOverflowingTheStack() {
+    var released = new AtomicInteger();
+    Resource<Integer, String, Integer> resource = Resource.make(
+        Program.<Integer, String, Integer>access(x -> x),
+        _ -> task(released::incrementAndGet));
+    for (int i = 0; i < 50_000; i++) {
+      resource = resource.local(x -> x + 1);
+    }
+
+    var result = resource.use(Program::success).eval(0);
+
+    assertThat(result).isEqualTo(Result.success(50_000));
+    assertThat(released).hasValue(1);
   }
 
   private static Resource<Void, String, Integer> rightNested(int n, AtomicInteger released) {
@@ -1053,6 +1073,680 @@ class ResourceTest {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // environment: local, provide and andThen
+  // ---------------------------------------------------------------------------------------------
+
+  @Test
+  void localAcquiresWithADerivedEnvironment() {
+    Resource<String, String, String> connection = connection();
+
+    var result = connection.local(Config::url).use(this::useWithAnyEnvironment).eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db", "use connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void theMapperOfLocalIsCalledOncePerAcquisition() {
+    var calls = new AtomicInteger();
+    Resource<Config, String, String> resource = connection().local(config -> {
+      calls.incrementAndGet();
+      return config.url();
+    });
+
+    resource.use(this::useWithAnyEnvironment).eval(new Config("db"));
+    resource.use(this::useWithAnyEnvironment).eval(new Config("other"));
+
+    assertThat(calls).hasValue(2);
+    assertThat(log).contains("release connection to db in db", "release connection to other in other");
+  }
+
+  @Test
+  void theUseRunsWithItsOwnEnvironment() {
+    Resource<Config, String, String> resource = connection().local(Config::url);
+
+    var result = resource.use(_ -> Program.<Config, String, Config>access(config -> config))
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success(new Config("db")));
+  }
+
+  @Test
+  void theReleaseRunsWithTheEnvironmentOfTheAcquisitionEvenIfTheSourceChanges() {
+    var current = new AtomicReference<>("db");
+    Resource<AtomicReference<String>, String, String> resource = connection().local(AtomicReference::get);
+
+    // the mapper would give another environment now, but the release keeps the one of the acquisition
+    var result = resource.use(value -> pipe(task(() -> current.set("other")), _ -> useWithAnyEnvironment(value)))
+        .eval(current);
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).endsWith("release connection to db in db");
+  }
+
+  @Test
+  void localReleasesWithItsEnvironmentWhenTheUseThrows() {
+    Resource<Config, String, String> resource = connection().local(Config::url);
+
+    var program = resource.use(_ -> Program.<Config, String, String>raise(IllegalStateException::new));
+
+    assertThatThrownBy(() -> program.eval(new Config("db"))).isInstanceOf(IllegalStateException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void nothingIsAcquiredWhenTheMapperOfLocalThrows() {
+    Resource<Config, String, String> resource = connection().local(_ -> {
+      throw new IllegalStateException("no url");
+    });
+
+    var program = resource.use(this::useWithAnyEnvironment);
+
+    assertThatThrownBy(() -> program.eval(new Config("db")))
+        .isInstanceOf(IllegalStateException.class).hasMessage("no url");
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void localReleasesWithItsEnvironmentWhenTheUseIsCancelled() {
+    var started = new CompletableFuture<Void>();
+    Resource<Config, String, String> resource = connection().local(Config::url);
+    var program = resource.use(_ -> {
+      started.complete(null);
+      return Program.<Config, String, String>never();
+    });
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    started.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("other")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("other")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void aCancelledLocalAcquisitionFinishesAndIsReleasedWithItsEnvironment() {
+    var acquiring = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    Resource<String, String, String> blocking = Resource.make(
+        Program.<String, String, String>access(url -> blockUntilOpen(acquiring, gate, "connection to " + url)),
+        value -> Program.<String, Void>inspect(url -> log.add("release " + value + " in " + url)));
+    var program = blocking.local(Config::url).use(this::useWithAnyEnvironment);
+
+    var future = program.fork().eval(new Config("db")).getOrElseThrow().future();
+    acquiring.join();
+
+    assertThat(future.cancel(true)).isTrue();
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void aPolledWaitInALocalAcquisitionCanBeCancelled() {
+    var waiting = new CompletableFuture<Void>();
+    var program = waitingForUrl(waiting).local(Config::url).use(this::useWithAnyEnvironment);
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    waiting.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("db")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("db")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).isEmpty(); // nothing was acquired, so nothing is released
+  }
+
+  @Test
+  void aPolledWaitInTheNextResourceOfAndThenCanBeCancelledAndReleasesThePrevious() {
+    var waiting = new CompletableFuture<Void>();
+    var program = connection().local(Config::url).andThen(waitingForUrl(waiting)).use(this::useWithAnyEnvironment);
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    waiting.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("db")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("db")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void eachResourceOfAChainIsReleasedWithItsOwnEnvironment() {
+    Resource<Config, String, Database> database = Resource.make(
+        Program.<Config, String, Database>access(config -> new Database(config.url())),
+        db -> Program.<Config, Void>inspect(config -> log.add("release " + db + " with " + config)));
+    Resource<Database, String, Repository> repository = Resource.make(
+        Program.<Database, String, Repository>access(Repository::new),
+        repo -> Program.<Database, Void>inspect(db -> log.add("release " + repo + " with " + db)));
+    Resource<Repository, String, String> service = Resource.make(
+        Program.<Repository, String, String>access(repo -> "service of " + repo.database().url()),
+        value -> Program.<Repository, Void>inspect(repo -> log.add("release " + value + " with " + repo)));
+
+    var result = database.andThen(repository).andThen(service).use(this::useWithAnyEnvironment)
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("service of db"));
+    assertThat(log).containsExactly(
+        "use service of db",
+        "release service of db with Repository[database=Database[url=db]]",
+        "release Repository[database=Database[url=db]] with Database[url=db]",
+        "release Database[url=db] with Config[url=db]");
+  }
+
+  @Test
+  void nothingIsReleasedWhenTheFirstResourceOfAChainFails() {
+    Resource<Config, String, String> failing = Resource.<String, String, String>eval(failure("down"))
+        .local(Config::url);
+
+    var result = failing.andThen(repository("users")).use(this::useWithAnyEnvironment)
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.failure("down"));
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void provideIgnoresTheEnvironmentOfTheUse() {
+    Resource<Void, String, String> resource = connection().provide("db");
+
+    var result = resource.use(this::useWithAnyEnvironment).eval();
+
+    assertThat(result).isEqualTo(Result.success("connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db", "use connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenAcquiresTheNextResourceWithTheValueAsItsEnvironment() {
+    Resource<String, String, String> repository = repository("users");
+
+    var result = connection().andThen(repository).use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.success("users in connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db",
+        "acquire users in connection to db",
+        "use users in connection to db",
+        "release users in connection to db",
+        "release connection to db in db");
+  }
+
+  @Test
+  void andThenReleasesTheFirstResourceWhenTheNextOneFails() {
+    Resource<String, String, String> failing = Resource.eval(failure("no table"));
+
+    var result = connection().andThen(failing).use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.failure("no table"));
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenReleasesTheFirstResourceWhenTheNextOneThrows() {
+    Resource<String, String, String> throwing = Resource.eval(raise(IllegalStateException::new));
+
+    var program = connection().andThen(throwing).use(this::useWithAnyEnvironment);
+
+    assertThatThrownBy(() -> program.eval("db")).isInstanceOf(IllegalStateException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void andThenChainsSeveralResources() {
+    Resource<Config, String, String> chain = connection().local(Config::url)
+        .andThen(repository("users"))
+        .andThen(repository("cache"));
+
+    var result = chain.use(this::useWithAnyEnvironment).eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("cache in users in connection to db"));
+    assertThat(log).containsExactly(
+        "acquire connection to db",
+        "acquire users in connection to db",
+        "acquire cache in users in connection to db",
+        "use cache in users in connection to db",
+        "release cache in users in connection to db",
+        "release users in connection to db",
+        "release connection to db in db");
+  }
+
+  @Test
+  void flatMapSharesAValueBetweenResources() {
+    Resource<String, String, String> both = connection().flatMap(connection -> repository("users")
+        .<String>provide(connection)
+        .combine(repository("audit").provide(connection))
+        .map(tuple -> tuple.first() + " and " + tuple.second()));
+
+    var result = both.use(this::useWithAnyEnvironment).eval("db");
+
+    assertThat(result).isEqualTo(Result.success("users in connection to db and audit in connection to db"));
+    assertThat(log).containsOnlyOnce("acquire connection to db");
+    assertThat(log.getLast()).isEqualTo("release connection to db in db");
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // zip and parZip
+  // ---------------------------------------------------------------------------------------------
+
+  @Test
+  void parZipAcquiresBothInParallel() {
+    // each acquisition waits for the other one to start, so they only meet if they run in parallel
+    var bothStarted = new CountDownLatch(2);
+    Resource<Void, String, Boolean> meeting = Resource.from(
+        supply(() -> meet(bothStarted)), _ -> {});
+
+    var result = parZip(meeting, meeting, Tuple2::tuple).use(Program::success).eval();
+
+    assertThat(result).isEqualTo(Result.success(Tuple2.tuple(true, true)));
+  }
+
+  @Test
+  void parZipReleasesTheSecondResourceBeforeTheFirst() {
+    var result = parZip(resource("a"), resource("b"), Tuple2::tuple)
+        .use(tuple -> use(tuple.first() + tuple.second()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("ab"));
+    assertThat(log.subList(0, 2)).containsExactlyInAnyOrder("acquire a", "acquire b");
+    assertThat(log.subList(2, log.size())).containsExactly("use ab", "release b", "release a");
+  }
+
+  @Test
+  void parZipReleasesTheFirstResourceWhenTheSecondFails() {
+    var result = parZip(
+            resource("a"),
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void parZipReleasesTheSecondResourceWhenTheFirstFails() {
+    var result = parZip(
+            Resource.<Void, String, String>eval(failure("boom")),
+            resource("b"),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.second()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire b", "release b");
+  }
+
+  @Test
+  void parZipReleasesTheFirstResourceWhenTheSecondThrows() {
+    var program = parZip(
+            resource("a"),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void theReleaseOfTheFirstResourceOfParZipGetsTheFailureOfTheSecond() {
+    var result = parZip(
+            transaction("a"),
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("begin a", "rollback a after Failed");
+  }
+
+  @Test
+  void whenBothAcquisitionsOfParZipFailTheFirstErrorGoesOn() {
+    var result = parZip(
+            Resource.<Void, String, String>eval(failure("first")),
+            Resource.<Void, String, String>eval(failure("second")),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("first"));
+  }
+
+  @Test
+  void whenBothAcquisitionsOfParZipThrowTheSecondExceptionIsSuppressed() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("second"))),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("first")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void aCancelledParZipFinishesBothAcquisitionsAndReleasesThem() throws Exception {
+    var acquiringA = new CompletableFuture<Void>();
+    var acquiringB = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var program = parZip(
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a)),
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringB, gate, "b")), b -> log.add("release " + b)),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    var future = program.fork().evalOrElseThrow().future();
+    // both must be acquiring at the same time: with a timeout, so the test fails if they aren't
+    acquiringA.get(5, TimeUnit.SECONDS);
+    acquiringB.get(5, TimeUnit.SECONDS);
+
+    assertThat(future.cancel(true)).isTrue();
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire b", "release a", "release b");
+    assertThat(log).doesNotContain("use a");
+  }
+
+  @Test
+  void aPolledWaitInTheSecondResourceOfParZipCanBeCancelledAndTheFirstIsReleased() {
+    var waiting = new CompletableFuture<Void>();
+    var program = parZip(resource("a"), waitingForever(waiting), Tuple2::tuple).use(tuple -> use(tuple.first()));
+
+    var fiber = program.fork().evalOrElseThrow();
+    waiting.join();
+
+    fiber.<Void, Void>cancel().evalOrElseThrow();
+    assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void aCancelledParZipStopsThePolledWaitOfTheSecondWithoutWaitingForTheFirst() throws Exception {
+    var acquiringA = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var waitingB = new CompletableFuture<Void>();
+    var stoppedB = new CompletableFuture<Void>();
+    Resource<Void, String, String> polled = Resource.makeFull(
+        poll -> pipe(
+            task(() -> waitingB.complete(null)),
+            _ -> poll.apply(Program.<Void, String, String>never()
+                .onCancel(task(() -> stoppedB.complete(null))))),
+        value -> task(() -> log.add("release " + value)));
+    var program = parZip(
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a)),
+            polled,
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    var future = program.fork().evalOrElseThrow().future();
+    acquiringA.get(5, TimeUnit.SECONDS);
+    waitingB.get(5, TimeUnit.SECONDS);
+    future.cancel(true);
+
+    // the polled wait stops while the first acquisition is still blocked
+    stoppedB.get(5, TimeUnit.SECONDS);
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void anExceptionOfTheFirstReleaseReplacesTheErrorOfTheSecondAcquisition() {
+    Resource<Void, String, String> throwingRelease = Resource.make(
+        success("a"), _ -> raise(() -> new IllegalStateException("release")));
+
+    var program = parZip(
+            throwingRelease,
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("release");
+  }
+
+  @Test
+  void anExceptionOfTheFirstReleaseIsSuppressedByTheExceptionOfTheSecondAcquisition() {
+    Resource<Void, String, String> throwingRelease = Resource.make(
+        success("a"), _ -> raise(() -> new IllegalArgumentException("release")));
+
+    var program = parZip(
+            throwingRelease,
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("boom")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void whenTheFirstAcquisitionOfParZipFailsAndTheSecondThrowsTheExceptionGoesOn() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(failure("first")),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("second");
+  }
+
+  @Test
+  void whenTheFirstAcquisitionOfParZipThrowsAndTheSecondFailsTheExceptionGoesOn() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
+            Resource.<Void, String, String>eval(failure("second")),
+            Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("first");
+  }
+
+  @Test
+  void zipAcquiresSequentiallyAndReleasesInReverseOrder() {
+    var result = Combine.zip(resource("a"), resource("b"), resource("c"), (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("abc"));
+    assertThat(log).containsExactly(
+        "acquire a", "acquire b", "acquire c", "use abc", "release c", "release b", "release a");
+  }
+
+  @Test
+  void zipAcquiresNineResourcesInOrderAndReleasesThemInReverseOrder() {
+    var result = Combine.zip(
+            resource("1"), resource("2"), resource("3"), resource("4"), resource("5"),
+            resource("6"), resource("7"), resource("8"), resource("9"),
+            (a, b, c, d, e, f, g, h, i) -> a + b + c + d + e + f + g + h + i)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("123456789"));
+    assertThat(log).containsExactly(
+        "acquire 1", "acquire 2", "acquire 3", "acquire 4", "acquire 5",
+        "acquire 6", "acquire 7", "acquire 8", "acquire 9",
+        "use 123456789",
+        "release 9", "release 8", "release 7", "release 6", "release 5",
+        "release 4", "release 3", "release 2", "release 1");
+  }
+
+  @Test
+  void zipReleasesTheAcquiredResourcesAndStopsWhenOneFails() {
+    var result = Combine.zip(
+            resource("a"), Resource.<Void, String, String>eval(failure("boom")), resource("c"),
+            (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void parZipAcquiresThreeResourcesInParallel() {
+    var allStarted = new CountDownLatch(3);
+    Resource<Void, String, Boolean> meeting = Resource.from(supply(() -> meet(allStarted)), _ -> {});
+
+    var result = parZip(meeting, meeting, meeting, (a, b, c) -> a && b && c).use(Program::success).eval();
+
+    assertThat(result).isEqualTo(Result.success(true));
+  }
+
+  @Test
+  void parZipReleasesThreeResourcesInReverseOrder() {
+    var result = parZip(resource("a"), resource("b"), resource("c"), (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("abc"));
+    assertThat(log.subList(0, 3)).containsExactlyInAnyOrder("acquire a", "acquire b", "acquire c");
+    assertThat(log.subList(3, log.size())).containsExactly("use abc", "release c", "release b", "release a");
+  }
+
+  @Test
+  void parZipReleasesTheOtherTwoWhenTheMiddleOneFails() {
+    var result = parZip(
+            resource("a"), Resource.<Void, String, String>eval(failure("boom")), resource("c"),
+            (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire c", "release a", "release c");
+  }
+
+  @Test
+  void whenThreeAcquisitionsOfParZipFailTheFirstExceptionGoesOnWithTheOthersSuppressed() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(failure("error")),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("third"))),
+            (a, b, c) -> a + b + c)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("second")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void aPolledWaitInTheThirdResourceOfParZipCanBeCancelledAndTheOthersAreReleased() throws Exception {
+    var waiting = new CompletableFuture<Void>();
+    var acquired = new CountDownLatch(2);
+    var program = parZip(
+            resource("a").map(acquiredBy(acquired)),
+            resource("b").map(acquiredBy(acquired)),
+            waitingForever(waiting),
+            (a, b, c) -> a + b + c)
+        .use(this::use);
+
+    var fiber = program.fork().evalOrElseThrow();
+    waiting.join();
+    // the others could be cancelled before they start, and then there would be nothing to release
+    assertThat(acquired.await(5, TimeUnit.SECONDS)).isTrue();
+
+    fiber.<Void, Void>cancel().evalOrElseThrow();
+    assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire b", "release a", "release b");
+  }
+
+  record Infrastructure(String database, String http, String cache) {}
+
+  @Test
+  void parZipBuildsARecordWithTheValues() {
+    var result = parZip(resource("db"), resource("http"), resource("cache"), Infrastructure::new)
+        .use(Program::success)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success(new Infrastructure("db", "http", "cache")));
+  }
+  @Test
+  void whenTheFinisherOfParZipThrowsBothResourcesAreReleasedAndTheExceptionGoesOn() {
+    var program = parZip(resource("a"), resource("b"), ResourceTest::cannotBuild)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("cannot build ab");
+    assertThat(log.subList(2, log.size())).containsExactly("release b", "release a");
+  }
+
+  @Test
+  void whenTheFinisherOfZipThrowsBothResourcesAreReleasedAndTheExceptionGoesOn() {
+    var program = Combine.zip(resource("a"), resource("b"), ResourceTest::cannotBuild)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("cannot build ab");
+    assertThat(log).containsExactly("acquire a", "acquire b", "release b", "release a");
+  }
+
+  @Test
+  void parZipAcquiresNineResourcesInParallel() {
+    var allStarted = new CountDownLatch(9);
+    Resource<Void, String, Boolean> meeting = Resource.from(supply(() -> meet(allStarted)), _ -> {});
+
+    var result = parZip(
+            meeting, meeting, meeting, meeting, meeting, meeting, meeting, meeting, meeting,
+            (a, b, c, d, e, f, g, h, i) -> a && b && c && d && e && f && g && h && i)
+        .use(Program::success)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success(true));
+  }
+
+  @Test
+  void parZipKeepsThePositionsOfNineValuesAndReleasesThemInReverseOrder() {
+    var result = parZip(
+            resource("1"), resource("2"), resource("3"), resource("4"), resource("5"),
+            resource("6"), resource("7"), resource("8"), resource("9"),
+            (a, b, c, d, e, f, g, h, i) -> a + b + c + d + e + f + g + h + i)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("123456789"));
+    assertThat(log.subList(10, log.size())).containsExactly(
+        "release 9", "release 8", "release 7", "release 6", "release 5",
+        "release 4", "release 3", "release 2", "release 1");
+  }
+
+
+  @Test
+  void bothAcquisitionsOfParZipSeeTheEnvironment() {
+    var result = parZip(connection(), connection(), Tuple2::tuple)
+        .use(tuple -> useWithAnyEnvironment(tuple.first() + " and " + tuple.second()))
+        .eval("db");
+
+    assertThat(result).isEqualTo(Result.success("connection to db and connection to db"));
+    assertThat(log).containsOnly(
+        "acquire connection to db", "use connection to db and connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void withVirtualTimeParZipTakesAsLongAsTheSlowestAcquisition() throws InterruptedException {
+    var hour = Delay.ofHours(1);
+    Resource<Void, String, String> slow = Resource.eval(Combine.delayed(hour, () -> "slow"));
+    Resource<Void, String, String> slower = Resource.eval(Combine.delayed(Delay.ofHours(2), () -> "slower"));
+
+    var parallel = TestClock.create().run(parZip(slow, slower, Tuple2::tuple).use(Program::success).timed());
+    var sequential = TestClock.create().run(slow.combine(slower).use(Program::success).timed());
+
+    assertThat(parallel.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(2));
+    assertThat(sequential.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(3));
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // helpers
   // ---------------------------------------------------------------------------------------------
 
@@ -1073,6 +1767,17 @@ class ResourceTest {
   }
 
   // a resource whose acquisition signals it's waiting and then waits forever, but cancelably
+  private static String cannotBuild(String a, String b) {
+    throw new IllegalStateException("cannot build " + a + b);
+  }
+
+  private static UnaryOperator<String> acquiredBy(CountDownLatch acquired) {
+    return value -> {
+      acquired.countDown();
+      return value;
+    };
+  }
+
   private Resource<Void, String, String> waitingForever(CompletableFuture<Void> waiting) {
     return Resource.makeFull(
         poll -> pipe(
@@ -1089,6 +1794,48 @@ class ResourceTest {
         .ensuring(task(() -> log.add("worker stopped")));
   }
 
+  record Config(String url) {}
+
+  record Database(String url) {}
+
+  record Repository(Database database) {}
+
+  // a resource that needs a url, and whose acquisition signals it's waiting and then waits forever,
+  // but cancelably
+  private Resource<String, String, String> waitingForUrl(CompletableFuture<Void> waiting) {
+    return Resource.makeFull(
+        poll -> pipe(
+            task(() -> waiting.complete(null)),
+            _ -> poll.apply(Program.<String, String, String>never())),
+        value -> task(() -> log.add("release " + value)));
+  }
+
+  // a resource that needs a url as its environment, and whose release logs the environment it sees
+  private Resource<String, String, String> connection() {
+    return Resource.make(
+        Program.<String, String, String>access(url -> {
+          log.add("acquire connection to " + url);
+          return "connection to " + url;
+        }),
+        value -> Program.<String, Void>inspect(url -> log.add("release " + value + " in " + url)));
+  }
+
+  // a resource that needs a connection as its environment
+  private Resource<String, String, String> repository(String name) {
+    return Resource.make(
+        Program.<String, String, String>access(connection -> {
+          log.add("acquire " + name + " in " + connection);
+          return name + " in " + connection;
+        }),
+        value -> task(() -> log.add("release " + value)));
+  }
+
+  private <S> Program<S, String, String> useWithAnyEnvironment(String value) {
+    return pipe(
+        task(() -> log.add("use " + value)),
+        _ -> success(value));
+  }
+
   private Resource<Void, String, String> resource(String name) {
     return Resource.from(
         supply(() -> {
@@ -1096,6 +1843,17 @@ class ResourceTest {
           return name;
         }),
         value -> log.add("release " + value));
+  }
+
+  // counts this acquisition as started and waits for the rest: true if they all started in time
+  private static boolean meet(CountDownLatch started) {
+    started.countDown();
+    try {
+      return started.await(5, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 
   // an acquisition that signals it has started and then waits until the test opens the gate

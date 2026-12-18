@@ -817,6 +817,323 @@ public final class Combine {
   }
 
   /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Finisher2<T0, T1, R> finisher) {
+    return r0.flatMap(_0 -> r1.map(_1 -> finisher.apply(_0, _1)));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Finisher3<T0, T1, T2, R> finisher) {
+    return r0.flatMap(_0 -> r1.flatMap(_1 -> r2.map(_2 -> finisher.apply(_0, _1, _2))));
+  }
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Finisher4<T0, T1, T2, T3, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.map(_3 -> finisher.apply(_0, _1, _2, _3)))));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param r4 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Finisher5<T0, T1, T2, T3, T4, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.flatMap(_3 ->
+        r4.map(_4 -> finisher.apply(_0, _1, _2, _3, _4))))));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param r4 a resource to combine
+   * @param r5 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Finisher6<T0, T1, T2, T3, T4, T5, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.flatMap(_3 ->
+        r4.flatMap(_4 ->
+        r5.map(_5 -> finisher.apply(_0, _1, _2, _3, _4, _5)))))));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param r4 a resource to combine
+   * @param r5 a resource to combine
+   * @param r6 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.flatMap(_3 ->
+        r4.flatMap(_4 ->
+        r5.flatMap(_5 ->
+        r6.map(_6 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6))))))));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param r4 a resource to combine
+   * @param r5 a resource to combine
+   * @param r6 a resource to combine
+   * @param r7 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.flatMap(_3 ->
+        r4.flatMap(_4 ->
+        r5.flatMap(_5 ->
+        r6.flatMap(_6 ->
+        r7.map(_7 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7)))))))));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error. If the finisher throws an
+   * exception, all of them are released, the last one first, and then the exception goes on.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param r3 a resource to combine
+   * @param r4 a resource to combine
+   * @param r5 a resource to combine
+   * @param r6 a resource to combine
+   * @param r7 a resource to combine
+   * @param r8 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <T8> the type of the value of {@code r8}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, T8, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Resource<S, E, T8> r8,
+      Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher) {
+    return r0.flatMap(_0 ->
+        r1.flatMap(_1 ->
+        r2.flatMap(_2 ->
+        r3.flatMap(_3 ->
+        r4.flatMap(_4 ->
+        r5.flatMap(_5 ->
+        r6.flatMap(_6 ->
+        r7.flatMap(_7 ->
+        r8.map(_8 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7, _8))))))))));
+  }
+
+
+  /**
    * Chains all the given programs sequentially ignoring all their results.
    *
    * @param programs the programs to be chained

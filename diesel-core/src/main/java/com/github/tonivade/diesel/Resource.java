@@ -10,6 +10,7 @@ import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Program.access;
 import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
+import static com.github.tonivade.diesel.Program.raise;
 import static com.github.tonivade.diesel.Program.sleep;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.supply;
@@ -23,10 +24,13 @@ import static java.util.Objects.requireNonNull;
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
 
+import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * A resource whose acquisition and release are managed together.
@@ -174,6 +178,31 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
   }
 
   /**
+   * Composes this resource with another one that needs the value of this one as its environment,
+   * like a repository that needs a database.
+   *
+   * <p>It's the same as {@code flatMap(a -> next.provide(a))}: the next resource is acquired after
+   * this one, with the acquired value as its environment, and it's released before this one. If
+   * acquiring the next resource fails, or throws an exception, this one is released before the
+   * failure is propagated.
+   *
+   * <p>Unlike {@link Program#andThen(Program)}, which ignores the value of the first program, the
+   * value of this resource is the environment of the next one: to acquire two independent
+   * resources, use {@link #combine(Resource)}.
+   *
+   * <p>To use the same value in more than one resource, use {@link #flatMap(Function)} instead, so
+   * it's acquired only once: {@code database.flatMap(db -> repository.provide(db).combine(audit.provide(db)))}.
+   *
+   * @param next the resource that needs the value of this one as its environment
+   * @param <B> the type of the value of the next resource
+   * @return a resource with the value of the next resource and the environment of this one
+   */
+  public <B> Resource<S, E, B> andThen(Resource<? super A, E, B> next) {
+    requireNonNull(next);
+    return flatMap(next::provide);
+  }
+
+  /**
    * Recovers from an acquisition error by creating another resource.
    *
    * <p>If this resource is acquired successfully, the mapper is not evaluated. If acquisition
@@ -191,6 +220,41 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
       var next = mapper.apply(e);
       return next.acquire.apply(poll);
     }));
+  }
+
+  /**
+   * Acquires this resource with an environment derived from the environment of the program that
+   * uses it, like {@link Program#local(Function)}.
+   *
+   * <p>The mapper is called once each time the resource is acquired, and the release runs with
+   * the same environment as the acquisition, even if the mapper would return another one by then.
+   * The program that uses the value runs with its own environment, not with the derived one.
+   *
+   * <p>If the mapper throws an exception, nothing is acquired and the exception is propagated.
+   *
+   * @param mapper the function that creates the environment of this resource from the current one
+   * @param <R> the type of the environment of the program that uses the resource
+   * @return a resource that acquires and releases this one with the environment created by the mapper
+   * @see #provide(Object)
+   */
+  public <R> Resource<R, E, A> local(Function<? super R, ? extends S> mapper) {
+    requireNonNull(mapper);
+    return new Resource<>(poll -> Program.<R, E, S>access(mapper).flatMap(
+        environment -> acquireWith(poll, environment)));
+  }
+
+  /**
+   * Acquires and releases this resource with the given environment, ignoring the environment of the
+   * program that uses it. Like {@link #local(Function)} with a mapper that always returns the given
+   * environment.
+   *
+   * @param environment the environment of this resource
+   * @param <R> the type of the environment of the program that uses the resource
+   * @return a resource that acquires and releases this one with the given environment
+   * @see #local(Function)
+   */
+  public <R> Resource<R, E, A> provide(S environment) {
+    return local(_ -> environment);
   }
 
   /**
@@ -280,6 +344,14 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    */
   public <B> Resource<S, E, Tuple2<A, B>> combine(Resource<S, E, B> other) {
     return flatMap(a -> other.map(b -> tuple(a, b)));
+  }
+
+  // waits for the acquisitions forked by Concurrent.parZip, which documents how it behaves, and
+  // builds the value from them once all are acquired. Like Fiber.joinAll for programs
+  static <S, E, R> Resource<S, E, R> joinAll(List<Acquisition<S, E, ?>> acquisitions, Supplier<R> value) {
+    var copy = List.copyOf(acquisitions);
+    requireNonNull(value);
+    return new Resource<>(poll -> awaitAll(poll, copy, value));
   }
 
   /**
@@ -720,6 +792,150 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         }),
         ta.second())
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
+  }
+
+  // the acquisition in its own program, for Concurrent.parZip: uncancelable, like in use, but with
+  // its own Poll, so its polled waits stop if it's cancelled
+  Program<S, E, Acquisition<S, E, A>> forkAcquisition(Executor executor) {
+    return Program.<S, E, Tuple2<A, Release<S>>>uncancelable(acquire).fork(executor).map(Acquisition::new);
+  }
+
+  // an acquisition running in its own program. Only its value is for Concurrent.parZip, once all
+  // are acquired; the rest is for Resource
+  static final class Acquisition<S, E, A> {
+
+    private final Fiber<E, Tuple2<A, Release<S>>> fiber;
+
+    private Acquisition(Fiber<E, Tuple2<A, Release<S>>> fiber) {
+      this.fiber = fiber;
+    }
+
+    A value() {
+      if (outcome() instanceof Outcome.Succeeded<E, Tuple2<A, Release<S>>>(var acquired)) {
+        return acquired.first();
+      }
+      throw new IllegalStateException("not acquired");
+    }
+
+    private void cancel() {
+      fiber.future().cancel(true);
+    }
+
+    private Outcome<E, Tuple2<A, Release<S>>> outcome() {
+      return Fiber.outcomeOf(fiber.future());
+    }
+  }
+
+  // waits for all the acquisitions, and then the values, with all the releases, or the failure once
+  // the ones acquired are released. Only the wait can be cancelled, with the Poll of the use
+  private static <S, E, R> Program<S, E, Tuple2<R, Release<S>>> awaitAll(
+      Poll poll, List<Acquisition<S, E, ?>> acquisitions, Supplier<R> values) {
+    return pipe(
+        poll.apply(Resource.<S, E>awaitStop(acquisitions)).onCancel(cancelAndRelease(acquisitions)),
+        _ -> suspend(() -> allOrRelease(acquisitions, values)));
+  }
+
+  // waits until all the acquisitions stop, however they end
+  private static <S, F> Program<S, F, Unit> awaitStop(List<? extends Acquisition<?, ?, ?>> acquisitions) {
+    Program<S, F, Unit> all = unit();
+    for (var acquisition : acquisitions) {
+      all = pipe(all, _ -> Program.join(acquisition.fiber.future().handle((_, _) -> Result.unit())));
+    }
+    return all;
+  }
+
+  // if the use is cancelled while waiting: stops all the acquisitions, and releases what they
+  // acquired. All are cancelled before waiting for any of them, so one that can't stop yet doesn't
+  // keep the others waiting
+  private static <S, E> Program<S, Void, Unit> cancelAndRelease(List<Acquisition<S, E, ?>> acquisitions) {
+    return pipe(
+        task(() -> acquisitions.forEach(Acquisition::cancel)),
+        _ -> awaitStop(acquisitions),
+        _ -> suspend(() -> releaseAcquired(acquisitions, Outcome.canceled())));
+  }
+
+  // all the values, with all the releases, or the failure once the ones acquired are released. The
+  // same exception can't be added as suppressed to itself, hence the comparison of references
+  @SuppressWarnings("ReferenceEquality")
+  private static <S, E, R> Program<S, E, Tuple2<R, Release<S>>> allOrRelease(
+      List<Acquisition<S, E, ?>> acquisitions, Supplier<R> values) {
+    List<Outcome<E, ?>> outcomes = acquisitions.stream().<Outcome<E, ?>>map(Acquisition::outcome).toList();
+    if (outcomes.stream().allMatch(Outcome.Succeeded.class::isInstance)) {
+      Release<S> release = _ -> unit();
+      for (var acquisition : acquisitions) {
+        // the last one is released first
+        release = releaseOf(acquisition).andThen(release);
+      }
+      // the value is built with the finisher, which can throw, and then all are released
+      var all = release;
+      return releaseOnFailure(supply(() -> tuple(values.get(), all)), all);
+    }
+    outcomes.forEach(Resource::rethrowIfFatal);
+    // an exception goes on rather than an error, which would hide it: the first one by position,
+    // with the others as suppressed. If none threw, the first error by position
+    Outcome<E, ?> failure = outcomes.stream()
+        .filter(Outcome.Errored.class::isInstance)
+        .findFirst()
+        .orElseGet(() -> outcomes.stream()
+            .filter(outcome -> !(outcome instanceof Outcome.Succeeded))
+            .findFirst()
+            .orElseThrow());
+    if (failure instanceof Outcome.Errored<E, ?>(var first)) {
+      for (var outcome : outcomes) {
+        if (outcome instanceof Outcome.Errored<E, ?>(var other) && other != first) {
+          first.addSuppressed(other);
+        }
+      }
+    }
+    return Program.<S, E, Tuple2<R, Release<S>>>suspend(() -> failWith(failure))
+        .ensuring(releaseAcquired(acquisitions, failure));
+  }
+
+  private static <S> Release<S> releaseOf(Acquisition<S, ?, ?> acquisition) {
+    return how -> releaseIfAcquired(acquisition.outcome(), how);
+  }
+
+  // releases the acquisitions that succeeded, the last one first
+  private static <S, E> Program<S, Void, Unit> releaseAcquired(
+      List<Acquisition<S, E, ?>> acquisitions, Outcome<?, ?> how) {
+    Program<S, Void, Unit> release = unit();
+    for (var acquisition : acquisitions) {
+      release = releaseIfAcquired(acquisition.outcome(), how).ensuring(release);
+    }
+    return release;
+  }
+
+  private static void rethrowIfFatal(Outcome<?, ?> outcome) {
+    if (outcome instanceof Outcome.Errored<?, ?>(var exception)) {
+      Fatal.rethrowIfFatal(exception);
+    }
+  }
+
+  private static <S> Program<S, Void, Unit> releaseIfAcquired(
+      Outcome<?, ? extends Tuple2<?, Release<S>>> outcome, Outcome<?, ?> how) {
+    return outcome instanceof Outcome.Succeeded<?, ? extends Tuple2<?, Release<S>>>(var acquired)
+        ? suspend(() -> acquired.second().apply(how))
+        : unit();
+  }
+
+  private static <S, E, T> Program<S, E, T> failWith(Outcome<E, ?> failure) {
+    return switch (failure) {
+      case Outcome.Failed<E, ?>(var error) -> failure(error);
+      case Outcome.Errored<E, ?>(var exception) -> raise(() -> exception);
+      case Outcome.Canceled<E, ?> _ -> raise(CancellationException::new);
+      case Outcome.Succeeded<E, ?> _ -> throw new IllegalStateException("not a failure");
+    };
+  }
+
+  // acquires with the given environment, and the release keeps it, so it runs with the same one.
+  // The release is built lazily, like the acquisition, or a long chain of local would nest a Java
+  // call for each step when it's released, and overflow the stack
+  private <R> Program<R, E, Tuple2<A, Release<R>>> acquireWith(Poll poll, S environment) {
+    return acquire.apply(poll).<R>provide(environment).map(ta -> {
+      Release<S> release = ta.second();
+      Release<R> provided = outcome -> suspend(() -> release.apply(outcome)).provide(environment);
+      return tuple(ta.first(), provided);
+    });
   }
 
   // if the program doesn't succeed, runs the release of the resource already acquired with that
