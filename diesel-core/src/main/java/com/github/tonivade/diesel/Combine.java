@@ -817,6 +817,57 @@ public final class Combine {
   }
 
   /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Finisher2<T0, T1, R> finisher) {
+    return r0.flatMap(_0 -> r1.map(_1 -> finisher.apply(_0, _1)));
+  }
+
+  /**
+   * Acquires the given resources sequentially and combines their values using the finisher function.
+   * <p>
+   * Each resource is acquired after the previous one, and they are released in reverse order. If an
+   * acquisition fails, the resources already acquired are released, the resources after it are not
+   * acquired, and the resulting resource fails with that error.
+   *
+   * @param r0 a resource to combine
+   * @param r1 a resource to combine
+   * @param r2 a resource to combine
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, R> Resource<S, E, R> zip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Finisher3<T0, T1, T2, R> finisher) {
+    return r0.flatMap(_0 -> r1.flatMap(_1 -> r2.map(_2 -> finisher.apply(_0, _1, _2))));
+  }
+
+  /**
    * Chains all the given programs sequentially ignoring all their results.
    *
    * @param programs the programs to be chained

@@ -184,6 +184,96 @@ public static <S, E, {% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, 
 }
 """)
 
+resource_zip_template = environment.from_string("""
+/**
+ * Acquires the given resources sequentially and combines their values using the finisher function.
+ * <p>
+ * Each resource is acquired after the previous one, and they are released in reverse order. If an
+ * acquisition fails, the resources already acquired are released, the resources after it are not
+ * acquired, and the resulting resource fails with that error.
+ *
+{% for i in range(value) %} * @param r{{ i }} a resource to combine
+{% endfor %} * @param finisher the function used to combine the values
+ * @param <S> the type of the state
+ * @param <E> the type of the error
+{% for i in range(value) %} * @param <T{{ i }}> the type of the value of {@code r{{ i }}}
+{% endfor %} * @param <R> the type of the combined value
+ * @return a new resource with the combined value
+ */
+public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> zip(
+  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
+  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+  return {% for i in range(value - 1) %}r{{ i }}.flatMap(_{{ i }} -> 
+    {% endfor %}
+    r{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}))
+    {% for i in range(value - 1) %}){% endfor %};
+}
+""")
+
+resource_parzip_template = environment.from_string("""
+/**
+ * Acquires the given resources in parallel using the provided executor and combines their values
+ * using the finisher function.
+ *
+ * <p>
+ * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+ * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+ * succeed, they are released in reverse order, the last one first, like with
+ * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+ * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+ *
+ * <p>
+ * If several fail, an exception goes on rather than an error, because an error can't keep the
+ * exception as suppressed and it would be lost: the first exception by position, with the other
+ * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+ *
+ * <p>
+ * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+ * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+ * releases whatever they acquired.
+ *
+{% for i in range(value) %} * @param r{{ i }} a resource to be acquired in parallel
+{% endfor %} * @param finisher the function used to combine the values
+ * @param executor the executor used to acquire the resources in parallel
+ * @param <S> the type of the state
+ * @param <E> the type of the error
+{% for i in range(value) %} * @param <T{{ i }}> the type of the value of {@code r{{ i }}}
+{% endfor %} * @param <R> the type of the combined value
+ * @return a new resource with the combined value
+ */
+public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> parZip(
+  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
+  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher,
+   Executor executor) {
+  return Resource.eval(zip(
+{% for i in range(value) %}      r{{ i }}.forkAcquisition(executor),
+{% endfor %}      ({% for i in range(value) %}a{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}) -> Resource.joinAll(
+          List.of({% for i in range(value) %}a{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}),
+          () -> finisher.apply({% for i in range(value) %}a{{ i }}.value(){% if i < value - 1 %}, {% endif %}{% endfor %}))))
+    .flatMap(identity());
+}
+""")
+
+resource_parzip_default_template = environment.from_string("""
+/**
+ * Acquires the given resources in parallel using virtual threads and combines their values using
+ * the finisher function, see {@link #parZip({% for i in range(value) %}Resource, {% endfor %}Finisher{{ value }}, Executor)}.
+ *
+{% for i in range(value) %} * @param r{{ i }} a resource to be acquired in parallel
+{% endfor %} * @param finisher the function used to combine the values
+ * @param <S> the type of the state
+ * @param <E> the type of the error
+{% for i in range(value) %} * @param <T{{ i }}> the type of the value of {@code r{{ i }}}
+{% endfor %} * @param <R> the type of the combined value
+ * @return a new resource with the combined value
+ */
+public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> parZip(
+  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
+  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+  return parZip({% for i in range(value) %}r{{ i }}, {% endfor %}finisher, DEFAULT_EXECUTOR);
+}
+""")
+
 for i in range(2, 10):
   with open(f"diesel-core/src/main/java/com/github/tonivade/diesel/function/Finisher{i}.java", 'w') as file:
     file.write(finisher_template.render(value=i))
@@ -211,3 +301,15 @@ for i in range(2, 10):
 print(">>>> Combine chain")
 for i in range(2, 10):
   print(program_chain_template.render(value=i))
+
+print(">>>> Combine zip resources")
+for i in range(2, 10):
+  print(resource_zip_template.render(value=i))
+
+print(">>>> Concurrent parzip resources")
+for i in range(2, 10):
+  print(resource_parzip_template.render(value=i))
+
+print(">>>> Concurrent parzip resources default executor")
+for i in range(2, 10):
+  print(resource_parzip_default_template.render(value=i))

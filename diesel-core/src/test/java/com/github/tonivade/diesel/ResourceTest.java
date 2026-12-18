@@ -25,9 +25,11 @@ import java.util.Locale;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -1323,24 +1325,24 @@ class ResourceTest {
   }
 
   // ---------------------------------------------------------------------------------------------
-  // parCombine
+  // zip and parZip
   // ---------------------------------------------------------------------------------------------
 
   @Test
-  void parCombineAcquiresBothInParallel() {
+  void parZipAcquiresBothInParallel() {
     // each acquisition waits for the other one to start, so they only meet if they run in parallel
-    var bothStarted = new java.util.concurrent.CountDownLatch(2);
+    var bothStarted = new CountDownLatch(2);
     Resource<Void, String, Boolean> meeting = Resource.from(
         supply(() -> meet(bothStarted)), _ -> {});
 
-    var result = meeting.parCombine(meeting).use(Program::success).eval();
+    var result = parZip(meeting, meeting, Tuple2::tuple).use(Program::success).eval();
 
     assertThat(result).isEqualTo(Result.success(Tuple2.tuple(true, true)));
   }
 
   @Test
-  void parCombineReleasesTheOtherResourceBeforeThisOne() {
-    var result = resource("a").parCombine(resource("b"))
+  void parZipReleasesTheOtherResourceBeforeThisOne() {
+    var result = parZip(resource("a"), resource("b"), Tuple2::tuple)
         .use(tuple -> use(tuple.first() + tuple.second()))
         .eval();
 
@@ -1350,8 +1352,11 @@ class ResourceTest {
   }
 
   @Test
-  void parCombineReleasesThisResourceWhenTheOtherFails() {
-    var result = resource("a").parCombine(Resource.<Void, String, String>eval(failure("boom")))
+  void parZipReleasesThisResourceWhenTheOtherFails() {
+    var result = parZip(
+            resource("a"),
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()))
         .eval();
 
@@ -1360,8 +1365,11 @@ class ResourceTest {
   }
 
   @Test
-  void parCombineReleasesTheOtherResourceWhenThisOneFails() {
-    var result = Resource.<Void, String, String>eval(failure("boom")).parCombine(resource("b"))
+  void parZipReleasesTheOtherResourceWhenThisOneFails() {
+    var result = parZip(
+            Resource.<Void, String, String>eval(failure("boom")),
+            resource("b"),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.second()))
         .eval();
 
@@ -1370,9 +1378,11 @@ class ResourceTest {
   }
 
   @Test
-  void parCombineReleasesTheAcquiredResourceWhenTheOtherThrows() {
-    var program = resource("a")
-        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))))
+  void parZipReleasesTheAcquiredResourceWhenTheOtherThrows() {
+    var program = parZip(
+            resource("a"),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("boom");
@@ -1380,8 +1390,11 @@ class ResourceTest {
   }
 
   @Test
-  void theReleaseOfParCombineGetsTheFailureOfTheOtherAcquisition() {
-    var result = transaction("a").parCombine(Resource.<Void, String, String>eval(failure("boom")))
+  void theReleaseOfParZipGetsTheFailureOfTheOtherAcquisition() {
+    var result = parZip(
+            transaction("a"),
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()))
         .eval();
 
@@ -1390,9 +1403,11 @@ class ResourceTest {
   }
 
   @Test
-  void whenBothAcquisitionsOfParCombineFailTheErrorOfThisOneGoesOn() {
-    var result = Resource.<Void, String, String>eval(failure("first"))
-        .parCombine(Resource.<Void, String, String>eval(failure("second")))
+  void whenBothAcquisitionsOfParZipFailTheErrorOfThisOneGoesOn() {
+    var result = parZip(
+            Resource.<Void, String, String>eval(failure("first")),
+            Resource.<Void, String, String>eval(failure("second")),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()))
         .eval();
 
@@ -1400,9 +1415,11 @@ class ResourceTest {
   }
 
   @Test
-  void whenBothAcquisitionsOfParCombineThrowTheOtherExceptionIsSuppressed() {
-    var program = Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first")))
-        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("second"))))
+  void whenBothAcquisitionsOfParZipThrowTheOtherExceptionIsSuppressed() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("second"))),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval)
@@ -1412,14 +1429,16 @@ class ResourceTest {
   }
 
   @Test
-  void aCancelledParCombineFinishesBothAcquisitionsAndReleasesThem() throws Exception {
+  void aCancelledParZipFinishesBothAcquisitionsAndReleasesThem() throws Exception {
     var acquiringA = new CompletableFuture<Void>();
     var acquiringB = new CompletableFuture<Void>();
     var gate = new CompletableFuture<Void>();
-    var program = Resource.<Void, String, String>from(
-            supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a))
-        .parCombine(Resource.<Void, String, String>from(
-            supply(() -> blockUntilOpen(acquiringB, gate, "b")), b -> log.add("release " + b)))
+    var program = parZip(
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a)),
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringB, gate, "b")), b -> log.add("release " + b)),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     var future = program.fork().evalOrElseThrow().future();
@@ -1436,9 +1455,9 @@ class ResourceTest {
   }
 
   @Test
-  void aPolledWaitInParCombineCanBeCancelledAndTheOtherResourceIsReleased() {
+  void aPolledWaitInParZipCanBeCancelledAndTheOtherResourceIsReleased() {
     var waiting = new CompletableFuture<Void>();
-    var program = resource("a").parCombine(waitingForever(waiting)).use(tuple -> use(tuple.first()));
+    var program = parZip(resource("a"), waitingForever(waiting), Tuple2::tuple).use(tuple -> use(tuple.first()));
 
     var fiber = program.fork().evalOrElseThrow();
     waiting.join();
@@ -1449,7 +1468,7 @@ class ResourceTest {
   }
 
   @Test
-  void aCancelledParCombineStopsThePolledWaitWithoutWaitingForTheOtherAcquisition() throws Exception {
+  void aCancelledParZipStopsThePolledWaitWithoutWaitingForTheOtherAcquisition() throws Exception {
     var acquiringA = new CompletableFuture<Void>();
     var gate = new CompletableFuture<Void>();
     var waitingB = new CompletableFuture<Void>();
@@ -1460,9 +1479,11 @@ class ResourceTest {
             _ -> poll.apply(Program.<Void, String, String>never()
                 .onCancel(task(() -> stoppedB.complete(null))))),
         value -> task(() -> log.add("release " + value)));
-    var program = Resource.<Void, String, String>from(
-            supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a))
-        .parCombine(polled)
+    var program = parZip(
+            Resource.<Void, String, String>from(
+                supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a)),
+            polled,
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     var future = program.fork().evalOrElseThrow().future();
@@ -1483,7 +1504,10 @@ class ResourceTest {
     Resource<Void, String, String> throwingRelease = Resource.make(
         success("a"), _ -> raise(() -> new IllegalStateException("release")));
 
-    var program = throwingRelease.parCombine(Resource.<Void, String, String>eval(failure("boom")))
+    var program = parZip(
+            throwingRelease,
+            Resource.<Void, String, String>eval(failure("boom")),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("release");
@@ -1494,8 +1518,10 @@ class ResourceTest {
     Resource<Void, String, String> throwingRelease = Resource.make(
         success("a"), _ -> raise(() -> new IllegalArgumentException("release")));
 
-    var program = throwingRelease
-        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))))
+    var program = parZip(
+            throwingRelease,
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval)
@@ -1506,8 +1532,10 @@ class ResourceTest {
 
   @Test
   void whenThisAcquisitionFailsAndTheOtherThrowsTheExceptionGoesOn() {
-    var program = Resource.<Void, String, String>eval(failure("first"))
-        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))))
+    var program = parZip(
+            Resource.<Void, String, String>eval(failure("first")),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("second");
@@ -1515,16 +1543,121 @@ class ResourceTest {
 
   @Test
   void whenThisAcquisitionThrowsAndTheOtherFailsTheExceptionGoesOn() {
-    var program = Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first")))
-        .parCombine(Resource.<Void, String, String>eval(failure("second")))
+    var program = parZip(
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first"))),
+            Resource.<Void, String, String>eval(failure("second")),
+            Tuple2::tuple)
         .use(tuple -> use(tuple.first()));
 
     assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("first");
   }
 
   @Test
-  void bothAcquisitionsOfParCombineSeeTheEnvironment() {
-    var result = connection().parCombine(connection())
+  void zipAcquiresSequentiallyAndReleasesInReverseOrder() {
+    var result = Combine.zip(resource("a"), resource("b"), resource("c"), (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("abc"));
+    assertThat(log).containsExactly(
+        "acquire a", "acquire b", "acquire c", "use abc", "release c", "release b", "release a");
+  }
+
+  @Test
+  void zipReleasesTheAcquiredResourcesAndStopsWhenOneFails() {
+    var result = Combine.zip(
+            resource("a"), Resource.<Void, String, String>eval(failure("boom")), resource("c"),
+            (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void parZipAcquiresThreeResourcesInParallel() {
+    var allStarted = new CountDownLatch(3);
+    Resource<Void, String, Boolean> meeting = Resource.from(supply(() -> meet(allStarted)), _ -> {});
+
+    var result = parZip(meeting, meeting, meeting, (a, b, c) -> a && b && c).use(Program::success).eval();
+
+    assertThat(result).isEqualTo(Result.success(true));
+  }
+
+  @Test
+  void parZipReleasesThreeResourcesInReverseOrder() {
+    var result = parZip(resource("a"), resource("b"), resource("c"), (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("abc"));
+    assertThat(log.subList(0, 3)).containsExactlyInAnyOrder("acquire a", "acquire b", "acquire c");
+    assertThat(log.subList(3, log.size())).containsExactly("use abc", "release c", "release b", "release a");
+  }
+
+  @Test
+  void parZipReleasesTheOtherTwoWhenTheMiddleOneFails() {
+    var result = parZip(
+            resource("a"), Resource.<Void, String, String>eval(failure("boom")), resource("c"),
+            (a, b, c) -> a + b + c)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire c", "release a", "release c");
+  }
+
+  @Test
+  void whenThreeAcquisitionsOfParZipFailTheFirstExceptionGoesOnWithTheOthersSuppressed() {
+    var program = parZip(
+            Resource.<Void, String, String>eval(failure("error")),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))),
+            Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("third"))),
+            (a, b, c) -> a + b + c)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("second")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void aPolledWaitInTheThirdResourceOfParZipCanBeCancelledAndTheOthersAreReleased() throws Exception {
+    var waiting = new CompletableFuture<Void>();
+    var acquired = new CountDownLatch(2);
+    var program = parZip(
+            resource("a").map(acquiredBy(acquired)),
+            resource("b").map(acquiredBy(acquired)),
+            waitingForever(waiting),
+            (a, b, c) -> a + b + c)
+        .use(this::use);
+
+    var fiber = program.fork().evalOrElseThrow();
+    waiting.join();
+    // the others could be cancelled before they start, and then there would be nothing to release
+    assertThat(acquired.await(5, TimeUnit.SECONDS)).isTrue();
+
+    fiber.<Void, Void>cancel().evalOrElseThrow();
+    assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire b", "release a", "release b");
+  }
+
+  record Infrastructure(String database, String http, String cache) {}
+
+  @Test
+  void parZipBuildsARecordWithTheValues() {
+    var result = parZip(resource("db"), resource("http"), resource("cache"), Infrastructure::new)
+        .use(Program::success)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success(new Infrastructure("db", "http", "cache")));
+  }
+
+  @Test
+  void bothAcquisitionsOfParZipSeeTheEnvironment() {
+    var result = parZip(connection(), connection(), Tuple2::tuple)
         .use(tuple -> useWithAnyEnvironment(tuple.first() + " and " + tuple.second()))
         .eval("db");
 
@@ -1534,12 +1667,12 @@ class ResourceTest {
   }
 
   @Test
-  void withVirtualTimeParCombineTakesAsLongAsTheSlowestAcquisition() throws InterruptedException {
+  void withVirtualTimeParZipTakesAsLongAsTheSlowestAcquisition() throws InterruptedException {
     var hour = Delay.ofHours(1);
     Resource<Void, String, String> slow = Resource.eval(Combine.delayed(hour, () -> "slow"));
     Resource<Void, String, String> slower = Resource.eval(Combine.delayed(Delay.ofHours(2), () -> "slower"));
 
-    var parallel = TestClock.create().run(slow.parCombine(slower).use(Program::success).timed());
+    var parallel = TestClock.create().run(parZip(slow, slower, Tuple2::tuple).use(Program::success).timed());
     var sequential = TestClock.create().run(slow.combine(slower).use(Program::success).timed());
 
     assertThat(parallel.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(2));
@@ -1567,6 +1700,13 @@ class ResourceTest {
   }
 
   // a resource whose acquisition signals it's waiting and then waits forever, but cancelably
+  private static UnaryOperator<String> acquiredBy(CountDownLatch acquired) {
+    return value -> {
+      acquired.countDown();
+      return value;
+    };
+  }
+
   private Resource<Void, String, String> waitingForever(CompletableFuture<Void> waiting) {
     return Resource.makeFull(
         poll -> pipe(
@@ -1635,7 +1775,7 @@ class ResourceTest {
   }
 
   // counts this acquisition as started and waits for the rest: true if they all started in time
-  private static boolean meet(java.util.concurrent.CountDownLatch started) {
+  private static boolean meet(CountDownLatch started) {
     started.countDown();
     try {
       return started.await(5, TimeUnit.SECONDS);

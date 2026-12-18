@@ -7,7 +7,6 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Combine.bracketCaseFull;
 import static com.github.tonivade.diesel.Combine.chain;
 import static com.github.tonivade.diesel.Combine.pipe;
-import static com.github.tonivade.diesel.Combine.zip;
 import static com.github.tonivade.diesel.Program.access;
 import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
@@ -21,16 +20,18 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Program.widen;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
-import static java.util.function.Function.identity;
 
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
 
+import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
+
 
 /**
  * A resource whose acquisition and release are managed together.
@@ -346,53 +347,16 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
     return flatMap(a -> other.map(b -> tuple(a, b)));
   }
 
-  /**
-   * Combines this resource with another resource, acquiring both in parallel with the default
-   * executor, see {@link #parCombine(Resource, Executor)}.
-   *
-   * @param other the resource to acquire in parallel with this one
-   * @param <B> the type of the other resource
-   * @return a resource containing both acquired values as a tuple
-   */
-  public <B> Resource<S, E, Tuple2<A, B>> parCombine(Resource<S, E, B> other) {
-    return parCombine(other, Concurrent.DEFAULT_EXECUTOR);
+  // waits for the acquisitions forked by Concurrent.parZip, which documents how it behaves, and
+  // builds the value from them once all are acquired. Like Fiber.joinAll for programs
+  static <S, E, R> Resource<S, E, R> joinAll(List<Acquisition<S, E, ?>> acquisitions, Supplier<R> value) {
+    var copy = List.copyOf(acquisitions);
+    requireNonNull(value);
+    return new Resource<>(poll -> awaitAll(poll, copy, value));
   }
 
-  /**
-   * Combines this resource with another resource, acquiring both in parallel, like
-   * {@link #combine(Resource)} but without waiting for this one before acquiring the other.
-   *
-   * <p>Each acquisition runs in its own program, forked with the given executor, and it waits for
-   * both, even if one of them fails: an acquisition can't be cancelled, so whatever it acquires
-   * must be released. If both succeed, the other resource is released before this one, like with
-   * {@link #combine(Resource)}. If one fails, with an error or an exception, the one that
-   * succeeded is released, with that failure as its {@link Outcome}, and then the failure goes on.
-   * If both fail, an exception goes on rather than an error, because an error can't keep the
-   * exception as suppressed and it would be lost. Otherwise the failure of this one goes on, and if
-   * both threw an exception, the exception of the other one is added to it as suppressed.
-   *
-   * <p>If the program that uses the resource is cancelled during the acquisition, it cancels both
-   * acquisitions, which stop only at the waits they wrap with their {@link Poll}, like
-   * {@link #makeFull(Function, Function)}, and it releases whatever they acquired.
-   *
-   * @param other the resource to acquire in parallel with this one
-   * @param executor the executor that runs both acquisitions
-   * @param <B> the type of the other resource
-   * @return a resource containing both acquired values as a tuple
-   */
-  public <B> Resource<S, E, Tuple2<A, B>> parCombine(Resource<S, E, B> other, Executor executor) {
-    requireNonNull(other);
-    requireNonNull(executor);
-    return new Resource<>(poll -> zip(
-        forkAcquisition(executor),
-        other.forkAcquisition(executor),
-        (fa, fb) -> {
-          Program<S, E, Unit> both = pipe(awaitStop(fa), _ -> awaitStop(fb));
-          Program<S, E, Unit> waiting = poll.apply(both).onCancel(cancelAndRelease(fa, fb));
-          return pipe(waiting, _ -> suspend(() -> bothOrRelease(outcomeOf(fa), outcomeOf(fb))));
-        })
-        .flatMap(identity()));
-  }
+
+
 
   /**
    * Tries this resource first and falls back to another resource if acquisition fails.
@@ -834,57 +798,114 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
   }
 
-  // the acquisition in its own program: uncancelable, like in use, but with its own Poll, so its
-  // polled waits stop if it's cancelled
-  private Program<S, E, Fiber<E, Tuple2<A, Release<S>>>> forkAcquisition(Executor executor) {
-    return Program.<S, E, Tuple2<A, Release<S>>>uncancelable(acquire).fork(executor);
+  // the acquisition in its own program, for Concurrent.parZip: uncancelable, like in use, but with
+  // its own Poll, so its polled waits stop if it's cancelled
+  Program<S, E, Acquisition<S, E, A>> forkAcquisition(Executor executor) {
+    return Program.<S, E, Tuple2<A, Release<S>>>uncancelable(acquire).fork(executor).map(Acquisition::new);
   }
 
-  // waits until the fiber stops, however it ends
-  private static <S, E> Program<S, E, Unit> awaitStop(Fiber<?, ?> fiber) {
-    return Program.join(fiber.future().handle((_, _) -> Result.unit()));
+  // an acquisition running in its own program. Only its value is for Concurrent.parZip, once all
+  // are acquired; the rest is for Resource
+  static final class Acquisition<S, E, A> {
+
+    private final Fiber<E, Tuple2<A, Release<S>>> fiber;
+
+    private Acquisition(Fiber<E, Tuple2<A, Release<S>>> fiber) {
+      this.fiber = fiber;
+    }
+
+    A value() {
+      if (outcome() instanceof Outcome.Succeeded<E, Tuple2<A, Release<S>>>(var acquired)) {
+        return acquired.first();
+      }
+      throw new IllegalStateException("not acquired");
+    }
+
+    private void cancel() {
+      fiber.future().cancel(true);
+    }
+
+    private Outcome<E, Tuple2<A, Release<S>>> outcome() {
+      return Fiber.outcomeOf(fiber.future());
+    }
   }
 
-  private static <E, T> Outcome<E, T> outcomeOf(Fiber<E, T> fiber) {
-    return Fiber.outcomeOf(fiber.future());
-  }
 
-  // if the use is cancelled while waiting: stops both acquisitions, and releases what they acquired.
-  // Both are cancelled before waiting for any of them, so one that can't stop yet doesn't keep the
-  // other one waiting
-  private static <S, E, A, B> Program<S, Void, Unit> cancelAndRelease(
-      Fiber<E, Tuple2<A, Release<S>>> fa, Fiber<E, Tuple2<B, Release<S>>> fb) {
+  // waits for all the acquisitions, and then the values, with all the releases, or the failure once
+  // the ones acquired are released. Only the wait can be cancelled, with the Poll of the use
+  private static <S, E, R> Program<S, E, Tuple2<R, Release<S>>> awaitAll(
+      Poll poll, List<Acquisition<S, E, ?>> acquisitions, Supplier<R> values) {
     return pipe(
-        task(() -> {
-          fa.future().cancel(true);
-          fb.future().cancel(true);
-        }),
-        _ -> awaitStop(fa),
-        _ -> awaitStop(fb),
-        _ -> suspend(() -> releaseIfAcquired(outcomeOf(fb), Outcome.canceled())
-            .ensuring(releaseIfAcquired(outcomeOf(fa), Outcome.canceled()))));
+        poll.apply(Resource.<S, E>awaitStop(acquisitions)).onCancel(cancelAndRelease(acquisitions)),
+        _ -> suspend(() -> allOrRelease(acquisitions, values)));
   }
 
-  // both values, with both releases, or the failure once the one acquired is released. The same
-  // exception can't be added as suppressed to itself, hence the comparison of references
+  // waits until all the acquisitions stop, however they end
+  private static <S, F> Program<S, F, Unit> awaitStop(List<? extends Acquisition<?, ?, ?>> acquisitions) {
+    Program<S, F, Unit> all = unit();
+    for (var acquisition : acquisitions) {
+      all = pipe(all, _ -> Program.join(acquisition.fiber.future().handle((_, _) -> Result.unit())));
+    }
+    return all;
+  }
+
+  // if the use is cancelled while waiting: stops all the acquisitions, and releases what they
+  // acquired. All are cancelled before waiting for any of them, so one that can't stop yet doesn't
+  // keep the others waiting
+  private static <S, E> Program<S, Void, Unit> cancelAndRelease(List<Acquisition<S, E, ?>> acquisitions) {
+    return pipe(
+        task(() -> acquisitions.forEach(Acquisition::cancel)),
+        _ -> awaitStop(acquisitions),
+        _ -> suspend(() -> releaseAcquired(acquisitions, Outcome.canceled())));
+  }
+
+  // all the values, with all the releases, or the failure once the ones acquired are released. The
+  // same exception can't be added as suppressed to itself, hence the comparison of references
   @SuppressWarnings("ReferenceEquality")
-  private static <S, E, A, B> Program<S, E, Tuple2<Tuple2<A, B>, Release<S>>> bothOrRelease(
-      Outcome<E, Tuple2<A, Release<S>>> oa, Outcome<E, Tuple2<B, Release<S>>> ob) {
-    if (oa instanceof Outcome.Succeeded<E, Tuple2<A, Release<S>>>(var ta)
-        && ob instanceof Outcome.Succeeded<E, Tuple2<B, Release<S>>>(var tb)) {
-      return success(tuple(tuple(ta.first(), tb.first()), tb.second().andThen(ta.second())));
+  private static <S, E, R> Program<S, E, Tuple2<R, Release<S>>> allOrRelease(
+      List<Acquisition<S, E, ?>> acquisitions, Supplier<R> values) {
+    List<Outcome<E, ?>> outcomes = acquisitions.stream().<Outcome<E, ?>>map(Acquisition::outcome).toList();
+    if (outcomes.stream().allMatch(Outcome.Succeeded.class::isInstance)) {
+      Release<S> release = _ -> unit();
+      for (var acquisition : acquisitions) {
+        // the last one is released first
+        release = releaseOf(acquisition).andThen(release);
+      }
+      return success(tuple(values.get(), release));
     }
-    rethrowIfFatal(oa);
-    rethrowIfFatal(ob);
-    // an exception goes on rather than an error, which would hide it, and otherwise this one's
-    Outcome<E, ?> failure = oa instanceof Outcome.Succeeded
-        || (oa instanceof Outcome.Failed && ob instanceof Outcome.Errored) ? ob : oa;
-    if (oa instanceof Outcome.Errored<E, ?>(var first) && ob instanceof Outcome.Errored<E, ?>(var second)
-        && first != second) {
-      first.addSuppressed(second);
+    outcomes.forEach(Resource::rethrowIfFatal);
+    // an exception goes on rather than an error, which would hide it: the first one by position,
+    // with the others as suppressed. If none threw, the first error by position
+    Outcome<E, ?> failure = outcomes.stream()
+        .filter(Outcome.Errored.class::isInstance)
+        .findFirst()
+        .orElseGet(() -> outcomes.stream()
+            .filter(outcome -> !(outcome instanceof Outcome.Succeeded))
+            .findFirst()
+            .orElseThrow());
+    if (failure instanceof Outcome.Errored<E, ?>(var first)) {
+      for (var outcome : outcomes) {
+        if (outcome instanceof Outcome.Errored<E, ?>(var other) && other != first) {
+          first.addSuppressed(other);
+        }
+      }
     }
-    return Program.<S, E, Tuple2<Tuple2<A, B>, Release<S>>>suspend(() -> failWith(failure))
-        .ensuring(releaseIfAcquired(ob, failure).ensuring(releaseIfAcquired(oa, failure)));
+    return Program.<S, E, Tuple2<R, Release<S>>>suspend(() -> failWith(failure))
+        .ensuring(releaseAcquired(acquisitions, failure));
+  }
+
+  private static <S> Release<S> releaseOf(Acquisition<S, ?, ?> acquisition) {
+    return how -> releaseIfAcquired(acquisition.outcome(), how);
+  }
+
+  // releases the acquisitions that succeeded, the last one first
+  private static <S, E> Program<S, Void, Unit> releaseAcquired(
+      List<Acquisition<S, E, ?>> acquisitions, Outcome<?, ?> how) {
+    Program<S, Void, Unit> release = unit();
+    for (var acquisition : acquisitions) {
+      release = releaseIfAcquired(acquisition.outcome(), how).ensuring(release);
+    }
+    return release;
   }
 
   private static void rethrowIfFatal(Outcome<?, ?> outcome) {
