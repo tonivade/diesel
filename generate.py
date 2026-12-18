@@ -242,9 +242,9 @@ resource_parzip_template = environment.from_string("""
  * @return a new resource with the combined value
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> parZip(
-  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher,
-   Executor executor) {
+{% for i in range(value) %}    Resource<S, E, T{{ i }}> r{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher,
+    Executor executor) {
   return Resource.eval(zip(
 {% for i in range(value) %}      r{{ i }}.forkAcquisition(executor),
 {% endfor %}      ({% for i in range(value) %}a{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}) -> Resource.joinAll(
@@ -268,8 +268,8 @@ resource_parzip_default_template = environment.from_string("""
  * @return a new resource with the combined value
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Resource<S, E, R> parZip(
-  {% for i in range(value) %} Resource<S, E, T{{ i }}> r{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+{% for i in range(value) %}    Resource<S, E, T{{ i }}> r{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
   return parZip({% for i in range(value) %}r{{ i }}, {% endfor %}finisher, DEFAULT_EXECUTOR);
 }
 """)

@@ -1522,6 +1522,597 @@ public final class Concurrent {
     return parZip(r0, r1, r2, finisher, DEFAULT_EXECUTOR);
   }
 
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Finisher4<T0, T1, T2, T3, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        (a0, a1, a2, a3) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Finisher4, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Finisher4<T0, T1, T2, T3, R> finisher) {
+    return parZip(r0, r1, r2, r3, finisher, DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Finisher5<T0, T1, T2, T3, T4, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        r4.forkAcquisition(executor),
+        (a0, a1, a2, a3, a4) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3, a4),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value(), a4.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Resource, Finisher5, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Finisher5<T0, T1, T2, T3, T4, R> finisher) {
+    return parZip(r0, r1, r2, r3, r4, finisher, DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Finisher6<T0, T1, T2, T3, T4, T5, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        r4.forkAcquisition(executor),
+        r5.forkAcquisition(executor),
+        (a0, a1, a2, a3, a4, a5) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3, a4, a5),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value(), a4.value(), a5.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Resource, Resource, Finisher6, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Finisher6<T0, T1, T2, T3, T4, T5, R> finisher) {
+    return parZip(r0, r1, r2, r3, r4, r5, finisher, DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        r4.forkAcquisition(executor),
+        r5.forkAcquisition(executor),
+        r6.forkAcquisition(executor),
+        (a0, a1, a2, a3, a4, a5, a6) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3, a4, a5, a6),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value(), a4.value(), a5.value(), a6.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Resource, Resource, Resource, Finisher7, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher) {
+    return parZip(r0, r1, r2, r3, r4, r5, r6, finisher, DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param r7 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        r4.forkAcquisition(executor),
+        r5.forkAcquisition(executor),
+        r6.forkAcquisition(executor),
+        r7.forkAcquisition(executor),
+        (a0, a1, a2, a3, a4, a5, a6, a7) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3, a4, a5, a6, a7),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value(), a4.value(), a5.value(), a6.value(), a7.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Resource, Resource, Resource, Resource, Finisher8, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param r7 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher) {
+    return parZip(r0, r1, r2, r3, r4, r5, r6, r7, finisher, DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Acquires the given resources in parallel using the provided executor and combines their values
+   * using the finisher function.
+   *
+   * <p>
+   * Each acquisition runs in its own program, and it waits for all of them, even if one fails: an
+   * acquisition can't be cancelled, so whatever it acquires must be released. If all of them
+   * succeed, they are released in reverse order, the last one first, like with
+   * {@link Combine#zip(Resource, Resource, Finisher2)}. If any of them fails, the ones that succeeded
+   * are released, with that failure as their {@link Outcome}, and then the failure goes on.
+   *
+   * <p>
+   * If several fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost: the first exception by position, with the other
+   * exceptions added to it as suppressed. If none of them threw, the first error by position goes on.
+   *
+   * <p>
+   * If the program that uses the resource is cancelled during the acquisition, it cancels all the
+   * acquisitions, which stop only at the waits they wrap with their {@link Program.Poll}, and it
+   * releases whatever they acquired.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param r7 a resource to be acquired in parallel
+   * @param r8 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param executor the executor used to acquire the resources in parallel
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <T8> the type of the value of {@code r8}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, T8, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Resource<S, E, T8> r8,
+      Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher,
+      Executor executor) {
+    return Resource.eval(zip(
+        r0.forkAcquisition(executor),
+        r1.forkAcquisition(executor),
+        r2.forkAcquisition(executor),
+        r3.forkAcquisition(executor),
+        r4.forkAcquisition(executor),
+        r5.forkAcquisition(executor),
+        r6.forkAcquisition(executor),
+        r7.forkAcquisition(executor),
+        r8.forkAcquisition(executor),
+        (a0, a1, a2, a3, a4, a5, a6, a7, a8) -> Resource.joinAll(
+            List.of(a0, a1, a2, a3, a4, a5, a6, a7, a8),
+            () -> finisher.apply(a0.value(), a1.value(), a2.value(), a3.value(), a4.value(), a5.value(), a6.value(), a7.value(), a8.value()))))
+      .flatMap(identity());
+  }
+
+  /**
+   * Acquires the given resources in parallel using virtual threads and combines their values using
+   * the finisher function, see {@link #parZip(Resource, Resource, Resource, Resource, Resource, Resource, Resource, Resource, Resource, Finisher9, Executor)}.
+   *
+   * @param r0 a resource to be acquired in parallel
+   * @param r1 a resource to be acquired in parallel
+   * @param r2 a resource to be acquired in parallel
+   * @param r3 a resource to be acquired in parallel
+   * @param r4 a resource to be acquired in parallel
+   * @param r5 a resource to be acquired in parallel
+   * @param r6 a resource to be acquired in parallel
+   * @param r7 a resource to be acquired in parallel
+   * @param r8 a resource to be acquired in parallel
+   * @param finisher the function used to combine the values
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param <T0> the type of the value of {@code r0}
+   * @param <T1> the type of the value of {@code r1}
+   * @param <T2> the type of the value of {@code r2}
+   * @param <T3> the type of the value of {@code r3}
+   * @param <T4> the type of the value of {@code r4}
+   * @param <T5> the type of the value of {@code r5}
+   * @param <T6> the type of the value of {@code r6}
+   * @param <T7> the type of the value of {@code r7}
+   * @param <T8> the type of the value of {@code r8}
+   * @param <R> the type of the combined value
+   * @return a new resource with the combined value
+   */
+  public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, T8, R> Resource<S, E, R> parZip(
+      Resource<S, E, T0> r0,
+      Resource<S, E, T1> r1,
+      Resource<S, E, T2> r2,
+      Resource<S, E, T3> r3,
+      Resource<S, E, T4> r4,
+      Resource<S, E, T5> r5,
+      Resource<S, E, T6> r6,
+      Resource<S, E, T7> r7,
+      Resource<S, E, T8> r8,
+      Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher) {
+    return parZip(r0, r1, r2, r3, r4, r5, r6, r7, r8, finisher, DEFAULT_EXECUTOR);
+  }
+
   static <S, E, T> Program<S, E, T> timeout(
       Program<S, E, T> program, Delay delay, Program<S, E, T> onTimeout, Executor executor) {
     if (delay.isZero()) {

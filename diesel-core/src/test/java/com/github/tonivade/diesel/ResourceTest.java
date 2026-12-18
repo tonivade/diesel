@@ -1654,6 +1654,55 @@ class ResourceTest {
 
     assertThat(result).isEqualTo(Result.success(new Infrastructure("db", "http", "cache")));
   }
+  @Test
+  void whenTheFinisherOfParZipThrowsBothResourcesAreReleasedAndTheExceptionGoesOn() {
+    var program = parZip(resource("a"), resource("b"), ResourceTest::cannotBuild)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("cannot build ab");
+    assertThat(log.subList(2, log.size())).containsExactly("release b", "release a");
+  }
+
+  @Test
+  void whenTheFinisherOfZipThrowsBothResourcesAreReleasedAndTheExceptionGoesOn() {
+    var program = Combine.zip(resource("a"), resource("b"), ResourceTest::cannotBuild)
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("cannot build ab");
+    assertThat(log).containsExactly("acquire a", "acquire b", "release b", "release a");
+  }
+
+  @Test
+  void parZipAcquiresNineResourcesInParallel() {
+    var allStarted = new CountDownLatch(9);
+    Resource<Void, String, Boolean> meeting = Resource.from(supply(() -> meet(allStarted)), _ -> {});
+
+    var result = parZip(
+            meeting, meeting, meeting, meeting, meeting, meeting, meeting, meeting, meeting,
+            (a, b, c, d, e, f, g, h, i) -> a && b && c && d && e && f && g && h && i)
+        .use(Program::success)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success(true));
+  }
+
+  @Test
+  void parZipKeepsThePositionsOfNineValuesAndReleasesThemInReverseOrder() {
+    var result = parZip(
+            resource("1"), resource("2"), resource("3"), resource("4"), resource("5"),
+            resource("6"), resource("7"), resource("8"), resource("9"),
+            (a, b, c, d, e, f, g, h, i) -> a + b + c + d + e + f + g + h + i)
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("123456789"));
+    assertThat(log.subList(10, log.size())).containsExactly(
+        "release 9", "release 8", "release 7", "release 6", "release 5",
+        "release 4", "release 3", "release 2", "release 1");
+  }
+
 
   @Test
   void bothAcquisitionsOfParZipSeeTheEnvironment() {
@@ -1700,6 +1749,10 @@ class ResourceTest {
   }
 
   // a resource whose acquisition signals it's waiting and then waits forever, but cancelably
+  private static String cannotBuild(String a, String b) {
+    throw new IllegalStateException("cannot build " + a + b);
+  }
+
   private static UnaryOperator<String> acquiredBy(CountDownLatch acquired) {
     return value -> {
       acquired.countDown();

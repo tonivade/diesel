@@ -866,7 +866,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         // the last one is released first
         release = releaseOf(acquisition).andThen(release);
       }
-      return success(tuple(values.get(), release));
+      // the value is built with the finisher, which can throw, and then all are released
+      var all = release;
+      return releaseOnFailure(supply(() -> tuple(values.get(), all)), all);
     }
     outcomes.forEach(Resource::rethrowIfFatal);
     // an exception goes on rather than an error, which would hide it: the first one by position,
