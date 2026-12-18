@@ -367,8 +367,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * must be released. If both succeed, the other resource is released before this one, like with
    * {@link #combine(Resource)}. If one fails, with an error or an exception, the one that
    * succeeded is released, with that failure as its {@link Outcome}, and then the failure goes on.
-   * If both fail, the failure of this one goes on, and if both threw an exception, the exception of
-   * the other one is added to it as suppressed.
+   * If both fail, an exception goes on rather than an error, because an error can't keep the
+   * exception as suppressed and it would be lost. Otherwise the failure of this one goes on, and if
+   * both threw an exception, the exception of the other one is added to it as suppressed.
    *
    * <p>If the program that uses the resource is cancelled during the acquisition, it cancels both
    * acquisitions, which stop only at the waits they wrap with their {@link Poll}, like
@@ -848,12 +849,18 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
     return Fiber.outcomeOf(fiber.future());
   }
 
-  // if the use is cancelled while waiting: stops both acquisitions, and releases what they acquired
+  // if the use is cancelled while waiting: stops both acquisitions, and releases what they acquired.
+  // Both are cancelled before waiting for any of them, so one that can't stop yet doesn't keep the
+  // other one waiting
   private static <S, E, A, B> Program<S, Void, Unit> cancelAndRelease(
       Fiber<E, Tuple2<A, Release<S>>> fa, Fiber<E, Tuple2<B, Release<S>>> fb) {
     return pipe(
-        fa.<S, Void>cancel(),
-        _ -> fb.<S, Void>cancel(),
+        task(() -> {
+          fa.future().cancel(true);
+          fb.future().cancel(true);
+        }),
+        _ -> awaitStop(fa),
+        _ -> awaitStop(fb),
         _ -> suspend(() -> releaseIfAcquired(outcomeOf(fb), Outcome.canceled())
             .ensuring(releaseIfAcquired(outcomeOf(fa), Outcome.canceled()))));
   }
@@ -869,7 +876,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
     }
     rethrowIfFatal(oa);
     rethrowIfFatal(ob);
-    Outcome<E, ?> failure = oa instanceof Outcome.Succeeded ? ob : oa;
+    // an exception goes on rather than an error, which would hide it, and otherwise this one's
+    Outcome<E, ?> failure = oa instanceof Outcome.Succeeded
+        || (oa instanceof Outcome.Failed && ob instanceof Outcome.Errored) ? ob : oa;
     if (oa instanceof Outcome.Errored<E, ?>(var first) && ob instanceof Outcome.Errored<E, ?>(var second)
         && first != second) {
       first.addSuppressed(second);

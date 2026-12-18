@@ -1449,6 +1449,80 @@ class ResourceTest {
   }
 
   @Test
+  void aCancelledParCombineStopsThePolledWaitWithoutWaitingForTheOtherAcquisition() throws Exception {
+    var acquiringA = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var waitingB = new CompletableFuture<Void>();
+    var stoppedB = new CompletableFuture<Void>();
+    Resource<Void, String, String> polled = Resource.makeFull(
+        poll -> pipe(
+            task(() -> waitingB.complete(null)),
+            _ -> poll.apply(Program.<Void, String, String>never()
+                .onCancel(task(() -> stoppedB.complete(null))))),
+        value -> task(() -> log.add("release " + value)));
+    var program = Resource.<Void, String, String>from(
+            supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a))
+        .parCombine(polled)
+        .use(tuple -> use(tuple.first()));
+
+    var future = program.fork().evalOrElseThrow().future();
+    acquiringA.get(5, TimeUnit.SECONDS);
+    waitingB.get(5, TimeUnit.SECONDS);
+    future.cancel(true);
+
+    // the polled wait stops while the first acquisition is still blocked
+    stoppedB.get(5, TimeUnit.SECONDS);
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void anExceptionOfTheReleaseReplacesTheErrorOfTheOtherAcquisition() {
+    Resource<Void, String, String> throwingRelease = Resource.make(
+        success("a"), _ -> raise(() -> new IllegalStateException("release")));
+
+    var program = throwingRelease.parCombine(Resource.<Void, String, String>eval(failure("boom")))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("release");
+  }
+
+  @Test
+  void anExceptionOfTheReleaseIsSuppressedByTheExceptionOfTheOtherAcquisition() {
+    Resource<Void, String, String> throwingRelease = Resource.make(
+        success("a"), _ -> raise(() -> new IllegalArgumentException("release")));
+
+    var program = throwingRelease
+        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("boom")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void whenThisAcquisitionFailsAndTheOtherThrowsTheExceptionGoesOn() {
+    var program = Resource.<Void, String, String>eval(failure("first"))
+        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("second"))))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("second");
+  }
+
+  @Test
+  void whenThisAcquisitionThrowsAndTheOtherFailsTheExceptionGoesOn() {
+    var program = Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first")))
+        .parCombine(Resource.<Void, String, String>eval(failure("second")))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("first");
+  }
+
+  @Test
   void bothAcquisitionsOfParCombineSeeTheEnvironment() {
     var result = connection().parCombine(connection())
         .use(tuple -> useWithAnyEnvironment(tuple.first() + " and " + tuple.second()))
