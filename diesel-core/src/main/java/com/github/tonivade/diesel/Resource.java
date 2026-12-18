@@ -7,9 +7,11 @@ package com.github.tonivade.diesel;
 import static com.github.tonivade.diesel.Combine.bracketCaseFull;
 import static com.github.tonivade.diesel.Combine.chain;
 import static com.github.tonivade.diesel.Combine.pipe;
+import static com.github.tonivade.diesel.Combine.zip;
 import static com.github.tonivade.diesel.Program.access;
 import static com.github.tonivade.diesel.Program.failure;
 import static com.github.tonivade.diesel.Program.never;
+import static com.github.tonivade.diesel.Program.raise;
 import static com.github.tonivade.diesel.Program.sleep;
 import static com.github.tonivade.diesel.Program.success;
 import static com.github.tonivade.diesel.Program.supply;
@@ -19,10 +21,12 @@ import static com.github.tonivade.diesel.Program.unit;
 import static com.github.tonivade.diesel.Program.widen;
 import static com.github.tonivade.diesel.Tuple2.tuple;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Function.identity;
 
 import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
 
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -340,6 +344,53 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    */
   public <B> Resource<S, E, Tuple2<A, B>> combine(Resource<S, E, B> other) {
     return flatMap(a -> other.map(b -> tuple(a, b)));
+  }
+
+  /**
+   * Combines this resource with another resource, acquiring both in parallel with the default
+   * executor, see {@link #parCombine(Resource, Executor)}.
+   *
+   * @param other the resource to acquire in parallel with this one
+   * @param <B> the type of the other resource
+   * @return a resource containing both acquired values as a tuple
+   */
+  public <B> Resource<S, E, Tuple2<A, B>> parCombine(Resource<S, E, B> other) {
+    return parCombine(other, Concurrent.DEFAULT_EXECUTOR);
+  }
+
+  /**
+   * Combines this resource with another resource, acquiring both in parallel, like
+   * {@link #combine(Resource)} but without waiting for this one before acquiring the other.
+   *
+   * <p>Each acquisition runs in its own program, forked with the given executor, and it waits for
+   * both, even if one of them fails: an acquisition can't be cancelled, so whatever it acquires
+   * must be released. If both succeed, the other resource is released before this one, like with
+   * {@link #combine(Resource)}. If one fails, with an error or an exception, the one that
+   * succeeded is released, with that failure as its {@link Outcome}, and then the failure goes on.
+   * If both fail, the failure of this one goes on, and if both threw an exception, the exception of
+   * the other one is added to it as suppressed.
+   *
+   * <p>If the program that uses the resource is cancelled during the acquisition, it cancels both
+   * acquisitions, which stop only at the waits they wrap with their {@link Poll}, like
+   * {@link #makeFull(Function, Function)}, and it releases whatever they acquired.
+   *
+   * @param other the resource to acquire in parallel with this one
+   * @param executor the executor that runs both acquisitions
+   * @param <B> the type of the other resource
+   * @return a resource containing both acquired values as a tuple
+   */
+  public <B> Resource<S, E, Tuple2<A, B>> parCombine(Resource<S, E, B> other, Executor executor) {
+    requireNonNull(other);
+    requireNonNull(executor);
+    return new Resource<>(poll -> zip(
+        forkAcquisition(executor),
+        other.forkAcquisition(executor),
+        (fa, fb) -> {
+          Program<S, E, Unit> both = pipe(awaitStop(fa), _ -> awaitStop(fb));
+          Program<S, E, Unit> waiting = poll.apply(both).onCancel(cancelAndRelease(fa, fb));
+          return pipe(waiting, _ -> suspend(() -> bothOrRelease(outcomeOf(fa), outcomeOf(fb))));
+        })
+        .flatMap(identity()));
   }
 
   /**
@@ -780,6 +831,73 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         }),
         ta.second())
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
+  }
+
+  // the acquisition in its own program: uncancelable, like in use, but with its own Poll, so its
+  // polled waits stop if it's cancelled
+  private Program<S, E, Fiber<E, Tuple2<A, Release<S>>>> forkAcquisition(Executor executor) {
+    return Program.<S, E, Tuple2<A, Release<S>>>uncancelable(acquire).fork(executor);
+  }
+
+  // waits until the fiber stops, however it ends
+  private static <S, E> Program<S, E, Unit> awaitStop(Fiber<?, ?> fiber) {
+    return Program.join(fiber.future().handle((_, _) -> Result.unit()));
+  }
+
+  private static <E, T> Outcome<E, T> outcomeOf(Fiber<E, T> fiber) {
+    return Fiber.outcomeOf(fiber.future());
+  }
+
+  // if the use is cancelled while waiting: stops both acquisitions, and releases what they acquired
+  private static <S, E, A, B> Program<S, Void, Unit> cancelAndRelease(
+      Fiber<E, Tuple2<A, Release<S>>> fa, Fiber<E, Tuple2<B, Release<S>>> fb) {
+    return pipe(
+        fa.<S, Void>cancel(),
+        _ -> fb.<S, Void>cancel(),
+        _ -> suspend(() -> releaseIfAcquired(outcomeOf(fb), Outcome.canceled())
+            .ensuring(releaseIfAcquired(outcomeOf(fa), Outcome.canceled()))));
+  }
+
+  // both values, with both releases, or the failure once the one acquired is released. The same
+  // exception can't be added as suppressed to itself, hence the comparison of references
+  @SuppressWarnings("ReferenceEquality")
+  private static <S, E, A, B> Program<S, E, Tuple2<Tuple2<A, B>, Release<S>>> bothOrRelease(
+      Outcome<E, Tuple2<A, Release<S>>> oa, Outcome<E, Tuple2<B, Release<S>>> ob) {
+    if (oa instanceof Outcome.Succeeded<E, Tuple2<A, Release<S>>>(var ta)
+        && ob instanceof Outcome.Succeeded<E, Tuple2<B, Release<S>>>(var tb)) {
+      return success(tuple(tuple(ta.first(), tb.first()), tb.second().andThen(ta.second())));
+    }
+    rethrowIfFatal(oa);
+    rethrowIfFatal(ob);
+    Outcome<E, ?> failure = oa instanceof Outcome.Succeeded ? ob : oa;
+    if (oa instanceof Outcome.Errored<E, ?>(var first) && ob instanceof Outcome.Errored<E, ?>(var second)
+        && first != second) {
+      first.addSuppressed(second);
+    }
+    return Program.<S, E, Tuple2<Tuple2<A, B>, Release<S>>>suspend(() -> failWith(failure))
+        .ensuring(releaseIfAcquired(ob, failure).ensuring(releaseIfAcquired(oa, failure)));
+  }
+
+  private static void rethrowIfFatal(Outcome<?, ?> outcome) {
+    if (outcome instanceof Outcome.Errored<?, ?>(var exception)) {
+      Fatal.rethrowIfFatal(exception);
+    }
+  }
+
+  private static <S> Program<S, Void, Unit> releaseIfAcquired(
+      Outcome<?, ? extends Tuple2<?, Release<S>>> outcome, Outcome<?, ?> how) {
+    return outcome instanceof Outcome.Succeeded<?, ? extends Tuple2<?, Release<S>>>(var acquired)
+        ? suspend(() -> acquired.second().apply(how))
+        : unit();
+  }
+
+  private static <S, E, T> Program<S, E, T> failWith(Outcome<E, ?> failure) {
+    return switch (failure) {
+      case Outcome.Failed<E, ?>(var error) -> failure(error);
+      case Outcome.Errored<E, ?>(var exception) -> raise(() -> exception);
+      case Outcome.Canceled<E, ?> _ -> raise(CancellationException::new);
+      case Outcome.Succeeded<E, ?> _ -> throw new IllegalStateException("not a failure");
+    };
   }
 
   // acquires with the given environment, and the release keeps it, so it runs with the same one.

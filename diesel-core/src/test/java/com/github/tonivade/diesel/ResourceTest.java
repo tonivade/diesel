@@ -17,6 +17,8 @@ import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.github.tonivade.diesel.test.TestClock;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
@@ -1321,6 +1323,156 @@ class ResourceTest {
   }
 
   // ---------------------------------------------------------------------------------------------
+  // parCombine
+  // ---------------------------------------------------------------------------------------------
+
+  @Test
+  void parCombineAcquiresBothInParallel() {
+    // each acquisition waits for the other one to start, so they only meet if they run in parallel
+    var bothStarted = new java.util.concurrent.CountDownLatch(2);
+    Resource<Void, String, Boolean> meeting = Resource.from(
+        supply(() -> meet(bothStarted)), _ -> {});
+
+    var result = meeting.parCombine(meeting).use(Program::success).eval();
+
+    assertThat(result).isEqualTo(Result.success(Tuple2.tuple(true, true)));
+  }
+
+  @Test
+  void parCombineReleasesTheOtherResourceBeforeThisOne() {
+    var result = resource("a").parCombine(resource("b"))
+        .use(tuple -> use(tuple.first() + tuple.second()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("ab"));
+    assertThat(log.subList(0, 2)).containsExactlyInAnyOrder("acquire a", "acquire b");
+    assertThat(log.subList(2, log.size())).containsExactly("use ab", "release b", "release a");
+  }
+
+  @Test
+  void parCombineReleasesThisResourceWhenTheOtherFails() {
+    var result = resource("a").parCombine(Resource.<Void, String, String>eval(failure("boom")))
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void parCombineReleasesTheOtherResourceWhenThisOneFails() {
+    var result = Resource.<Void, String, String>eval(failure("boom")).parCombine(resource("b"))
+        .use(tuple -> use(tuple.second()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("acquire b", "release b");
+  }
+
+  @Test
+  void parCombineReleasesTheAcquiredResourceWhenTheOtherThrows() {
+    var program = resource("a")
+        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("boom"))))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void theReleaseOfParCombineGetsTheFailureOfTheOtherAcquisition() {
+    var result = transaction("a").parCombine(Resource.<Void, String, String>eval(failure("boom")))
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("begin a", "rollback a after Failed");
+  }
+
+  @Test
+  void whenBothAcquisitionsOfParCombineFailTheErrorOfThisOneGoesOn() {
+    var result = Resource.<Void, String, String>eval(failure("first"))
+        .parCombine(Resource.<Void, String, String>eval(failure("second")))
+        .use(tuple -> use(tuple.first()))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("first"));
+  }
+
+  @Test
+  void whenBothAcquisitionsOfParCombineThrowTheOtherExceptionIsSuppressed() {
+    var program = Resource.<Void, String, String>eval(raise(() -> new IllegalStateException("first")))
+        .parCombine(Resource.<Void, String, String>eval(raise(() -> new IllegalArgumentException("second"))))
+        .use(tuple -> use(tuple.first()));
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("first")
+        .satisfies(e -> assertThat(e.getSuppressed()).singleElement()
+            .isInstanceOf(IllegalArgumentException.class));
+  }
+
+  @Test
+  void aCancelledParCombineFinishesBothAcquisitionsAndReleasesThem() throws Exception {
+    var acquiringA = new CompletableFuture<Void>();
+    var acquiringB = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var program = Resource.<Void, String, String>from(
+            supply(() -> blockUntilOpen(acquiringA, gate, "a")), a -> log.add("release " + a))
+        .parCombine(Resource.<Void, String, String>from(
+            supply(() -> blockUntilOpen(acquiringB, gate, "b")), b -> log.add("release " + b)))
+        .use(tuple -> use(tuple.first()));
+
+    var future = program.fork().evalOrElseThrow().future();
+    // both must be acquiring at the same time: with a timeout, so the test fails if they aren't
+    acquiringA.get(5, TimeUnit.SECONDS);
+    acquiringB.get(5, TimeUnit.SECONDS);
+
+    assertThat(future.cancel(true)).isTrue();
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactlyInAnyOrder("acquire a", "acquire b", "release a", "release b");
+    assertThat(log).doesNotContain("use a");
+  }
+
+  @Test
+  void aPolledWaitInParCombineCanBeCancelledAndTheOtherResourceIsReleased() {
+    var waiting = new CompletableFuture<Void>();
+    var program = resource("a").parCombine(waitingForever(waiting)).use(tuple -> use(tuple.first()));
+
+    var fiber = program.fork().evalOrElseThrow();
+    waiting.join();
+
+    fiber.<Void, Void>cancel().evalOrElseThrow();
+    assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire a", "release a");
+  }
+
+  @Test
+  void bothAcquisitionsOfParCombineSeeTheEnvironment() {
+    var result = connection().parCombine(connection())
+        .use(tuple -> useWithAnyEnvironment(tuple.first() + " and " + tuple.second()))
+        .eval("db");
+
+    assertThat(result).isEqualTo(Result.success("connection to db and connection to db"));
+    assertThat(log).containsOnly(
+        "acquire connection to db", "use connection to db and connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void withVirtualTimeParCombineTakesAsLongAsTheSlowestAcquisition() throws InterruptedException {
+    var hour = Delay.ofHours(1);
+    Resource<Void, String, String> slow = Resource.eval(Combine.delayed(hour, () -> "slow"));
+    Resource<Void, String, String> slower = Resource.eval(Combine.delayed(Delay.ofHours(2), () -> "slower"));
+
+    var parallel = TestClock.create().run(slow.parCombine(slower).use(Program::success).timed());
+    var sequential = TestClock.create().run(slow.combine(slower).use(Program::success).timed());
+
+    assertThat(parallel.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(2));
+    assertThat(sequential.getOrElseThrow().duration()).isEqualTo(java.time.Duration.ofHours(3));
+  }
+
+  // ---------------------------------------------------------------------------------------------
   // helpers
   // ---------------------------------------------------------------------------------------------
 
@@ -1406,6 +1558,17 @@ class ResourceTest {
           return name;
         }),
         value -> log.add("release " + value));
+  }
+
+  // counts this acquisition as started and waits for the rest: true if they all started in time
+  private static boolean meet(java.util.concurrent.CountDownLatch started) {
+    started.countDown();
+    try {
+      return started.await(5, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      return false;
+    }
   }
 
   // an acquisition that signals it has started and then waits until the test opens the gate
