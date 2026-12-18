@@ -182,6 +182,10 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * acquiring the next resource fails, or throws an exception, this one is released before the
    * failure is propagated.
    *
+   * <p>Unlike {@link Program#andThen(Program)}, which ignores the value of the first program, the
+   * value of this resource is the environment of the next one: to acquire two independent
+   * resources, use {@link #combine(Resource)}.
+   *
    * <p>To use the same value in more than one resource, use {@link #flatMap(Function)} instead, so
    * it's acquired only once: {@code database.flatMap(db -> repository.provide(db).combine(audit.provide(db)))}.
    *

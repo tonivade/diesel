@@ -1129,6 +1129,103 @@ class ResourceTest {
   }
 
   @Test
+  void localReleasesWithItsEnvironmentWhenTheUseIsCancelled() {
+    var started = new CompletableFuture<Void>();
+    Resource<Config, String, String> resource = connection().local(Config::url);
+    var program = resource.use(_ -> {
+      started.complete(null);
+      return Program.<Config, String, String>never();
+    });
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    started.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("other")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("other")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void aCancelledLocalAcquisitionFinishesAndIsReleasedWithItsEnvironment() {
+    var acquiring = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    Resource<String, String, String> blocking = Resource.make(
+        Program.<String, String, String>access(url -> blockUntilOpen(acquiring, gate, "connection to " + url)),
+        value -> Program.<String, Void>inspect(url -> log.add("release " + value + " in " + url)));
+    var program = blocking.local(Config::url).use(this::useWithAnyEnvironment);
+
+    var future = program.fork().eval(new Config("db")).getOrElseThrow().future();
+    acquiring.join();
+
+    assertThat(future.cancel(true)).isTrue();
+    gate.complete(null);
+
+    assertThatThrownBy(future::join).isInstanceOf(CancellationException.class);
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void aPolledWaitInALocalAcquisitionCanBeCancelled() {
+    var waiting = new CompletableFuture<Void>();
+    var program = waitingForUrl(waiting).local(Config::url).use(this::useWithAnyEnvironment);
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    waiting.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("db")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("db")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).isEmpty(); // nothing was acquired, so nothing is released
+  }
+
+  @Test
+  void aPolledWaitInTheNextResourceOfAndThenCanBeCancelledAndReleasesThePrevious() {
+    var waiting = new CompletableFuture<Void>();
+    var program = connection().local(Config::url).andThen(waitingForUrl(waiting)).use(this::useWithAnyEnvironment);
+
+    var fiber = program.fork().eval(new Config("db")).getOrElseThrow();
+    waiting.join();
+
+    fiber.<Config, Void>cancel().eval(new Config("db")).getOrElseThrow();
+    assertThat(fiber.<Config, Void>poll().eval(new Config("db")).getOrElseThrow()).contains(Outcome.canceled());
+    assertThat(log).containsExactly("acquire connection to db", "release connection to db in db");
+  }
+
+  @Test
+  void eachResourceOfAChainIsReleasedWithItsOwnEnvironment() {
+    Resource<Config, String, Database> database = Resource.make(
+        Program.<Config, String, Database>access(config -> new Database(config.url())),
+        db -> Program.<Config, Void>inspect(config -> log.add("release " + db + " with " + config)));
+    Resource<Database, String, Repository> repository = Resource.make(
+        Program.<Database, String, Repository>access(Repository::new),
+        repo -> Program.<Database, Void>inspect(db -> log.add("release " + repo + " with " + db)));
+    Resource<Repository, String, String> service = Resource.make(
+        Program.<Repository, String, String>access(repo -> "service of " + repo.database().url()),
+        value -> Program.<Repository, Void>inspect(repo -> log.add("release " + value + " with " + repo)));
+
+    var result = database.andThen(repository).andThen(service).use(this::useWithAnyEnvironment)
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.success("service of db"));
+    assertThat(log).containsExactly(
+        "use service of db",
+        "release service of db with Repository[database=Database[url=db]]",
+        "release Repository[database=Database[url=db]] with Database[url=db]",
+        "release Database[url=db] with Config[url=db]");
+  }
+
+  @Test
+  void nothingIsReleasedWhenTheFirstResourceOfAChainFails() {
+    Resource<Config, String, String> failing = Resource.<String, String, String>eval(failure("down"))
+        .local(Config::url);
+
+    var result = failing.andThen(repository("users")).use(this::useWithAnyEnvironment)
+        .eval(new Config("db"));
+
+    assertThat(result).isEqualTo(Result.failure("down"));
+    assertThat(log).isEmpty();
+  }
+
+  @Test
   void provideIgnoresTheEnvironmentOfTheUse() {
     Resource<Void, String, String> resource = connection().provide("db");
 
@@ -1245,6 +1342,20 @@ class ResourceTest {
   }
 
   record Config(String url) {}
+
+  record Database(String url) {}
+
+  record Repository(Database database) {}
+
+  // a resource that needs a url, and whose acquisition signals it's waiting and then waits forever,
+  // but cancelably
+  private Resource<String, String, String> waitingForUrl(CompletableFuture<Void> waiting) {
+    return Resource.makeFull(
+        poll -> pipe(
+            task(() -> waiting.complete(null)),
+            _ -> poll.apply(Program.<String, String, String>never())),
+        value -> task(() -> log.add("release " + value)));
+  }
 
   // a resource that needs a url as its environment, and whose release logs the environment it sees
   private Resource<String, String, String> connection() {
