@@ -39,6 +39,7 @@ public final class Combine {
 
   private Combine() {}
 
+  // BEGIN GENERATED pipe (generate.py)
   /**
    * Executes the given program and passes its result to the next function, which returns
    * the next program to execute, and so on, returning the result of the last one.
@@ -290,7 +291,9 @@ public final class Combine {
       Function<? super T7, ? extends Program<S, E, T8>> p8) {
     return p0.flatMap(p1).flatMap(p2).flatMap(p3).flatMap(p4).flatMap(p5).flatMap(p6).flatMap(p7).flatMap(p8);
   }
+  // END GENERATED pipe
 
+  // BEGIN GENERATED chain (generate.py)
   /**
    * Executes the given program and transforms its result by applying the given functions
    * in order, each one receiving the result of the previous one.
@@ -542,7 +545,9 @@ public final class Combine {
       Function<? super T7, ? extends T8> p8) {
     return p0.map(p1).map(p2).map(p3).map(p4).map(p5).map(p6).map(p7).map(p8);
   }
+  // END GENERATED chain
 
+  // BEGIN GENERATED zip (generate.py)
   /**
    * Executes the given programs sequentially and combines their results using the finisher function.
    * <p>
@@ -618,7 +623,10 @@ public final class Combine {
       Program<S, E, T2> p2,
       Program<S, E, T3> p3,
       Finisher4<T0, T1, T2, T3, R> finisher) {
-    return p0.flatMap(_0 -> p1.flatMap(_1 -> p2.flatMap(_2 -> p3.map(_3 -> finisher.apply(_0, _1, _2, _3)))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.map(_3 -> finisher.apply(_0, _1, _2, _3)))));
   }
 
   /**
@@ -650,8 +658,11 @@ public final class Combine {
       Program<S, E, T3> p3,
       Program<S, E, T4> p4,
       Finisher5<T0, T1, T2, T3, T4, R> finisher) {
-    return p0.flatMap(
-        _0 -> p1.flatMap(_1 -> p2.flatMap(_2 -> p3.flatMap(_3 -> p4.map(_4 -> finisher.apply(_0, _1, _2, _3, _4))))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.flatMap(_3 ->
+        p4.map(_4 -> finisher.apply(_0, _1, _2, _3, _4))))));
   }
 
   /**
@@ -686,8 +697,12 @@ public final class Combine {
       Program<S, E, T4> p4,
       Program<S, E, T5> p5,
       Finisher6<T0, T1, T2, T3, T4, T5, R> finisher) {
-    return p0.flatMap(_0 -> p1.flatMap(_1 -> p2
-        .flatMap(_2 -> p3.flatMap(_3 -> p4.flatMap(_4 -> p5.map(_5 -> finisher.apply(_0, _1, _2, _3, _4, _5)))))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.flatMap(_3 ->
+        p4.flatMap(_4 ->
+        p5.map(_5 -> finisher.apply(_0, _1, _2, _3, _4, _5)))))));
   }
 
   /**
@@ -725,8 +740,13 @@ public final class Combine {
       Program<S, E, T5> p5,
       Program<S, E, T6> p6,
       Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher) {
-    return p0.flatMap(_0 -> p1.flatMap(_1 -> p2.flatMap(_2 -> p3
-        .flatMap(_3 -> p4.flatMap(_4 -> p5.flatMap(_5 -> p6.map(_6 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6))))))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.flatMap(_3 ->
+        p4.flatMap(_4 ->
+        p5.flatMap(_5 ->
+        p6.map(_6 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6))))))));
   }
 
   /**
@@ -767,8 +787,14 @@ public final class Combine {
       Program<S, E, T6> p6,
       Program<S, E, T7> p7,
       Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher) {
-    return p0.flatMap(_0 -> p1.flatMap(_1 -> p2.flatMap(_2 -> p3.flatMap(_3 -> p4.flatMap(
-        _4 -> p5.flatMap(_5 -> p6.flatMap(_6 -> p7.map(_7 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7)))))))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.flatMap(_3 ->
+        p4.flatMap(_4 ->
+        p5.flatMap(_5 ->
+        p6.flatMap(_6 ->
+        p7.map(_7 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7)))))))));
   }
 
   /**
@@ -812,10 +838,19 @@ public final class Combine {
       Program<S, E, T7> p7,
       Program<S, E, T8> p8,
       Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher) {
-    return p0.flatMap(_0 -> p1.flatMap(_1 -> p2.flatMap(_2 -> p3.flatMap(_3 -> p4.flatMap(_4 -> p5.flatMap(_5 -> p6
-        .flatMap(_6 -> p7.flatMap(_7 -> p8.map(_8 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7, _8))))))))));
+    return p0.flatMap(_0 ->
+        p1.flatMap(_1 ->
+        p2.flatMap(_2 ->
+        p3.flatMap(_3 ->
+        p4.flatMap(_4 ->
+        p5.flatMap(_5 ->
+        p6.flatMap(_6 ->
+        p7.flatMap(_7 ->
+        p8.map(_8 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7, _8))))))))));
   }
+  // END GENERATED zip
 
+  // BEGIN GENERATED zip resources (generate.py)
   /**
    * Acquires the given resources sequentially and combines their values using the finisher function.
    * <p>
@@ -868,6 +903,7 @@ public final class Combine {
       Finisher3<T0, T1, T2, R> finisher) {
     return r0.flatMap(_0 -> r1.flatMap(_1 -> r2.map(_2 -> finisher.apply(_0, _1, _2))));
   }
+
   /**
    * Acquires the given resources sequentially and combines their values using the finisher function.
    * <p>
@@ -1131,6 +1167,7 @@ public final class Combine {
         r7.flatMap(_7 ->
         r8.map(_8 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7, _8))))))))));
   }
+  // END GENERATED zip resources
 
 
   /**

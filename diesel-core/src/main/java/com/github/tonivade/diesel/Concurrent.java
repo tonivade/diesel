@@ -649,6 +649,7 @@ public final class Concurrent {
     return list;
   }
 
+  // BEGIN GENERATED parZip (generate.py)
   /**
    * Executes the given programs in parallel using the provided executor and combines their results
    * using the finisher function.
@@ -1064,7 +1065,9 @@ public final class Concurrent {
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), f5.resultNow(), f6.resultNow(), f7.resultNow(), f8.resultNow(), finisher)))
         .flatMap(identity());
   }
+  // END GENERATED parZip
 
+  // BEGIN GENERATED parZip default executor (generate.py)
   /**
    * Executes the given programs in parallel using virtual threads and combines their results
    * using the finisher function.
@@ -1380,7 +1383,9 @@ public final class Concurrent {
       Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher) {
     return parZip(p0, p1, p2, p3, p4, p5, p6, p7, p8, finisher, DEFAULT_EXECUTOR);
   }
+  // END GENERATED parZip default executor
 
+  // BEGIN GENERATED parZip resources (generate.py)
   /**
    * Acquires the given resources in parallel using the provided executor and combines their values
    * using the finisher function.
@@ -2128,6 +2133,7 @@ public final class Concurrent {
       Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher) {
     return parZip(r0, r1, r2, r3, r4, r5, r6, r7, r8, finisher, DEFAULT_EXECUTOR);
   }
+  // END GENERATED parZip resources
 
   static <S, E, T> Program<S, E, T> timeout(
       Program<S, E, T> program, Delay delay, Program<S, E, T> onTimeout, Executor executor) {

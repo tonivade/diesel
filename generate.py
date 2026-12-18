@@ -40,9 +40,8 @@ result_zip_template = environment.from_string("""
 static <F, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Result<F, R> zip(
   {% for i in range(value) %} Result<F, T{{ i }}> r{{ i }},
   {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
-  return {% for i in range(value - 1) %}r{{ i }}.flatMap(_{{ i }} -> 
-    {% endfor %}
-    r{{ value - 1 }}.map(_{{ value -1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}))
+  return {% for i in range(value - 1) %}r{{ i }}.flatMap(_{{ i }} ->
+    {% endfor %}r{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}))
     {% for i in range(value - 1) %}){% endfor %};
 }
 """)
@@ -63,13 +62,13 @@ program_zip_template = environment.from_string("""
  * @return a new program with the combined result, or the first failure
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Program<S, E, R> zip(
-  {% for i in range(value) %} Program<S, E, T{{ i }}> p{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
-  return {% for i in range(value - 1) %}p{{ i }}.flatMap(_{{ i }} -> 
-    {% endfor %}
-    p{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}))
-    {% for i in range(value - 1) %}){% endfor %};
-}
+{% for i in range(value) %}    Program<S, E, T{{ i }}> p{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+{% if value <= 3 %}  return {% for i in range(value - 1) %}p{{ i }}.flatMap(_{{ i }} -> {% endfor %}p{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %})){% for i in range(value - 1) %}){% endfor %};
+{% else %}  return p0.flatMap(_0 ->
+{% for i in range(1, value - 1) %}      p{{ i }}.flatMap(_{{ i }} ->
+{% endfor %}      p{{ value - 1 }}.map(_{{ value - 1 }} -> finisher.apply({% for i in range(value) %}_{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %})){% for i in range(value - 1) %}){% endfor %};
+{% endif %}}
 """)
 
 program_parzip_template = environment.from_string("""
@@ -130,9 +129,9 @@ program_parzip_default_template = environment.from_string("""
  * @return a new program representing the parallel computation
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Program<S, E, R> parZip(
-  {% for i in range(value) %} Program<S, E, T{{ i }}> p{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
-    return parZip({% for i in range(value) %}p{{ i }}, {% endfor %}finisher, DEFAULT_EXECUTOR);
+{% for i in range(value) %}    Program<S, E, T{{ i }}> p{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher) {
+  return parZip({% for i in range(value) %}p{{ i }}, {% endfor %}finisher, DEFAULT_EXECUTOR);
 }
 """)
 
@@ -153,10 +152,10 @@ program_pipe_template = environment.from_string("""
 {% endfor %} * @return a new program with the result of the last step
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}> Program<S, E, T{{ value - 1}}> pipe(
-  Program<S, E, T0> p0,
-  {% for i in range(value - 1) %} Function<? super T{{ i }}, ? extends Program<S, E, T{{ i + 1 }}>> p{{ i + 1 }}{% if i < value - 2 %},{% endif %}
-  {% endfor %}) {
-    return p0{% for i in range(value - 1) %}.flatMap(p{{ i + 1}}){% endfor %};
+    Program<S, E, T0> p0,
+{% for i in range(value - 1) %}    Function<? super T{{ i }}, ? extends Program<S, E, T{{ i + 1 }}>> p{{ i + 1 }}{% if i < value - 2 %},
+{% endif %}{% endfor %}) {
+  return p0{% for i in range(value - 1) %}.flatMap(p{{ i + 1}}){% endfor %};
 }
 """)
 
@@ -177,10 +176,10 @@ program_chain_template = environment.from_string("""
 {% endfor %} * @return a new program with the result of the last step
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}> Program<S, E, T{{ value - 1}}> chain(
-  Program<S, E, T0> p0,
-  {% for i in range(value - 1) %} Function<? super T{{ i }}, ? extends T{{ i + 1 }}> p{{ i + 1 }}{% if i < value - 2 %},{% endif %}
-  {% endfor %}) {
-    return p0{% for i in range(value - 1) %}.map(p{{ i + 1}}){% endfor %};
+    Program<S, E, T0> p0,
+{% for i in range(value - 1) %}    Function<? super T{{ i }}, ? extends T{{ i + 1 }}> p{{ i + 1 }}{% if i < value - 2 %},
+{% endif %}{% endfor %}) {
+  return p0{% for i in range(value - 1) %}.map(p{{ i + 1}}){% endfor %};
 }
 """)
 
@@ -281,38 +280,40 @@ for i in range(2, 10):
   with open(f"diesel-core/src/main/java/com/github/tonivade/diesel/function/Finisher{i}.java", 'w') as file:
     file.write(finisher_template.render(value=i))
 
-print(">>>> result zip")
-for i in range(2, 10):
-  print(result_zip_template.render(value=i))
+SOURCES = "diesel-core/src/main/java/com/github/tonivade/diesel/"
 
-print(">>>> Combine zip")
-for i in range(2, 10):
-  print(program_zip_template.render(value=i))
+# each section is filled in its file, between the BEGIN and END markers, with each template for
+# every arity, from 2 to 9: several templates in a section are interleaved, arity by arity
+SECTIONS = [
+  ("Result.java", "zip", [result_zip_template]),
+  ("Combine.java", "pipe", [program_pipe_template]),
+  ("Combine.java", "chain", [program_chain_template]),
+  ("Combine.java", "zip", [program_zip_template]),
+  ("Combine.java", "zip resources", [resource_zip_template]),
+  ("Concurrent.java", "parZip", [program_parzip_template]),
+  ("Concurrent.java", "parZip default executor", [program_parzip_default_template]),
+  ("Concurrent.java", "parZip resources", [resource_parzip_template, resource_parzip_default_template]),
+]
 
-print(">>>> Concurrent parzip")
-for i in range(2, 10):
-  print(program_parzip_template.render(value=i))
+def indent(text):
+  return "\n".join("  " + line if line else line for line in text.split("\n"))
 
-print(">>>> Concurrent parzip default executor")
-for i in range(2, 10):
-  print(program_parzip_default_template.render(value=i))
+def render(templates):
+  return "\n\n".join(indent(template.render(value=i).strip("\n")) for i in range(2, 10) for template in templates)
 
-print(">>>> Combine pipe")
-for i in range(2, 10):
-  print(program_pipe_template.render(value=i))
+def fill(path, name, content):
+  with open(path) as file:
+    source = file.read()
+  begin = f"  // BEGIN GENERATED {name} (generate.py)\n"
+  end = f"  // END GENERATED {name}\n"
+  if source.count(begin) != 1 or source.count(end) != 1:
+    raise SystemExit(f"{path}: expected one pair of markers for {name}")
+  start = source.index(begin) + len(begin)
+  finish = source.index(end)
+  if finish < start:
+    raise SystemExit(f"{path}: the markers of {name} are in the wrong order")
+  with open(path, "w") as file:
+    file.write(source[:start] + content + "\n" + source[finish:])
 
-print(">>>> Combine chain")
-for i in range(2, 10):
-  print(program_chain_template.render(value=i))
-
-print(">>>> Combine zip resources")
-for i in range(2, 10):
-  print(resource_zip_template.render(value=i))
-
-print(">>>> Concurrent parzip resources")
-for i in range(2, 10):
-  print(resource_parzip_template.render(value=i))
-
-print(">>>> Concurrent parzip resources default executor")
-for i in range(2, 10):
-  print(resource_parzip_default_template.render(value=i))
+for file, name, templates in SECTIONS:
+  fill(SOURCES + file, name, render(templates))

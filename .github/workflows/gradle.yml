@@ -24,6 +24,17 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v6
 
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.x'
+
+    - name: Check that the generated code is up to date
+      run: |
+        pip install jinja2
+        python generate.py
+        git diff --exit-code
+
     - name: Build with Gradle Wrapper
       run: ./gradlew build
       

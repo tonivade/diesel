@@ -97,8 +97,7 @@ public sealed interface Result<F, S> {
     }
   }
 
-  // start generated code
-
+  // BEGIN GENERATED zip (generate.py)
   /**
    * Combines the given results using the finisher function if all of them are successful.
    * <p>
@@ -394,8 +393,7 @@ public sealed interface Result<F, S> {
       r8.map(_8 -> finisher.apply(_0, _1, _2, _3, _4, _5, _6, _7, _8))
       ))))))));
   }
-
-  // end generated code
+  // END GENERATED zip
 
   /**
    * A record representing a failure result.
