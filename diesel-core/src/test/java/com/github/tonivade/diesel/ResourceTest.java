@@ -1800,6 +1800,61 @@ class ResourceTest {
   }
 
   @Test
+  void whenTheFirstAcquisitionIsCancelledAUseThatWasWaitingForItAcquiresAgain() {
+    var attempts = new AtomicInteger();
+    var waitingFirst = new CompletableFuture<Void>();
+    Resource<Void, String, String> firstWaitsForever = Resource.makeFull(
+        poll -> suspend(() -> attempts.incrementAndGet() == 1
+            ? pipe(task(() -> waitingFirst.complete(null)), _ -> poll.apply(never()))
+            : success("a")),
+        a -> task(() -> log.add("release " + a)));
+
+    var result = firstWaitsForever.memoize()
+        .use(shared -> pipe(
+            shared.use(this::use).fork(),
+            first -> pipe(
+                task(waitingFirst::join),
+                // the second use waits for the acquisition of the first one
+                _ -> shared.use(this::use).fork(),
+                second -> pipe(
+                    Program.sleep(Delay.ofMillis(100)),
+                    _ -> first.<Void, String>cancel(),
+                    _ -> second.join()))))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("a"));
+    assertThat(attempts).hasValue(2);
+    assertThat(log).containsExactly("use a", "release a");
+  }
+
+  @Test
+  void theOuterReleaseWaitsForAnAcquisitionInProgressAndReleasesIt() throws Exception {
+    var acquiring = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    Resource<Void, String, String> gated = Resource.from(
+        supply(() -> blockUntilOpen(acquiring, gate, "a")), a -> log.add("release " + a));
+
+    var outer = gated.memoize()
+        .use(shared -> pipe(
+            // a use that outlives the outer one, still acquiring when the outer one ends
+            shared.use(this::use).forkDaemon(),
+            _ -> task(acquiring::join),
+            _ -> success("done")))
+        .fork()
+        .evalOrElseThrow()
+        .future();
+
+    Thread.sleep(100);
+    assertThat(outer).isNotDone();
+
+    gate.complete(null);
+
+    assertThat(outer.get(5, TimeUnit.SECONDS)).isEqualTo(Result.success("done"));
+    assertThat(log).containsSubsequence("acquire a", "release a");
+    assertThat(log).containsOnlyOnce("acquire a", "release a");
+  }
+
+  @Test
   void eachUseOfTheOuterResourceAcquiresAgain() {
     var memoized = resource("a").memoize().flatMap(shared -> shared);
 

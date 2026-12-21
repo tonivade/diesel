@@ -265,13 +265,17 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    *
    * <p>The inner resource can be used any number of times while the outer one is in use, even
    * concurrently: the first use acquires this resource, with its own environment, and the others
-   * wait for it and get the same value. Releasing the inner resource does nothing: this resource is
-   * released when the outer one is, after all its uses, with the outcome of the outer use. If the
-   * inner resource is never used, nothing is acquired or released.
+   * wait for it and get the same value, acquired with that environment: for instance, the mapper of
+   * {@link #local(Function)} runs only once. Releasing the inner resource does nothing: this
+   * resource is released when the outer use ends, with its outcome. If the inner resource is never
+   * used, nothing is acquired or released.
    *
    * <p>The inner resource can only be used while the outer one is in use: once the outer one is
    * released, using it fails with an {@link IllegalStateException}, instead of acquiring something
-   * that nobody would release.
+   * that nobody would release. Like the value of any resource, it must not be used by a program
+   * that outlives the outer use, like a fork with no parent: a use still running when the outer use
+   * ends isn't waited for. A fork inside a fiber is a child of the outer use, so it's cancelled and
+   * waited for before the release.
    *
    * <p>If the acquisition fails or throws an exception, every use fails the same way, with the same
    * exception, and it isn't tried again. If it's cancelled, the next use tries again.
