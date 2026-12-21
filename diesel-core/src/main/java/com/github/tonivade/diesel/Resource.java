@@ -269,8 +269,12 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * released when the outer one is, after all its uses, with the outcome of the outer use. If the
    * inner resource is never used, nothing is acquired or released.
    *
-   * <p>If the acquisition fails or throws an exception, every use fails the same way, and it isn't
-   * tried again. If it's cancelled, the next use tries again.
+   * <p>The inner resource can only be used while the outer one is in use: once the outer one is
+   * released, using it fails with an {@link IllegalStateException}, instead of acquiring something
+   * that nobody would release.
+   *
+   * <p>If the acquisition fails or throws an exception, every use fails the same way, with the same
+   * exception, and it isn't tried again. If it's cancelled, the next use tries again.
    *
    * <p>Each use of the outer resource shares its own value: using the outer resource again acquires
    * this one again. Unlike {@link #flatMap(Function)}, which acquires this resource before anything
@@ -278,9 +282,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * that only some requests need is opened at most once, by the first request that needs it, and
    * not at all if none does:
    * <pre>{@code
-   * database.memoize().use(db -> traverse(requests, request -> request.needsDatabase()
+   * database.memoize().use(db -> traverse(request -> request.needsDatabase()
    *     ? db.use(request::query)
-   *     : request.answer()))
+   *     : request.answer(), requests))
    * }</pre>
    *
    * @return a resource whose value acquires this resource at most once
@@ -816,12 +820,13 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
   }
 
   // the acquisition of a memoized resource: empty until its first use, and then the outcome of
-  // that acquisition, which all the uses share
+  // that acquisition, which all the uses share. Closed once the outer resource is released
   private static final class Memo<S, E, A> {
 
     private final Resource<S, E, A> resource;
     private final AtomicReference<@Nullable CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>>> acquisition =
         new AtomicReference<>();
+    private final CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>> closed = new CompletableFuture<>();
 
     private Memo(Resource<S, E, A> resource) {
       this.resource = resource;
@@ -837,6 +842,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
       return suspend(() -> {
         var mine = new CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>>();
         var current = acquisition.compareAndExchange(null, mine);
+        if (current == closed) {
+          return raise(() -> new IllegalStateException("memoized resource used after it was released"));
+        }
         if (current == null) {
           return resource.acquire.apply(poll)
               .onExit(outcome -> task(() -> complete(mine, outcome)))
@@ -865,10 +873,11 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
       };
     }
 
-    // releases what the first use acquired, if any, once its acquisition ends
+    // releases what the first use acquired, if any, once its acquisition ends. Closed from now
+    // on, so a later use can't acquire something that nobody would release
     Program<S, Void, Unit> release(Outcome<?, ?> how) {
       return suspend(() -> {
-        var current = acquisition.get();
+        var current = acquisition.getAndSet(closed);
         if (current == null) {
           return unit();
         }

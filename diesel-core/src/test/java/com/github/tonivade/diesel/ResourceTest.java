@@ -1777,6 +1777,29 @@ class ResourceTest {
   }
 
   @Test
+  void usingTheMemoizedResourceAfterTheOuterOneIsReleasedFailsWithoutAcquiring() {
+    var escaped = resource("a").memoize().use(Program::success).eval().getOrElseThrow();
+
+    assertThatThrownBy(() -> escaped.use(this::use).eval())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("memoized resource used after it was released");
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void usingTheMemoizedResourceAgainAfterTheOuterOneIsReleasedFails() {
+    var escaped = resource("a").memoize()
+        .use(shared -> pipe(shared.use(this::use), _ -> success(shared)))
+        .eval()
+        .getOrElseThrow();
+
+    assertThatThrownBy(() -> escaped.use(this::use).eval())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("memoized resource used after it was released");
+    assertThat(log).containsExactly("acquire a", "use a", "release a");
+  }
+
+  @Test
   void eachUseOfTheOuterResourceAcquiresAgain() {
     var memoized = resource("a").memoize().flatMap(shared -> shared);
 
