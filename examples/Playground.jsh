@@ -1,6 +1,6 @@
 //JAVA 25+
 
-//DEPS com.github.tonivade:diesel:0.17
+//DEPS com.github.tonivade:diesel:0.18
 
 import static com.github.tonivade.diesel.Program.*;
 import static com.github.tonivade.diesel.Combine.*;

@@ -7,30 +7,21 @@
 
 A `Program<S, E, T>` describes a computation that uses a context of type `S`, can fail with an error of type `E`, and produces a value of type `T`. Programs are declarative: building a program does not run its effects. Evaluation starts only when you call `eval(...)` or another evaluation method.
 
-## What's new in 0.17
+## What's new in 0.18
 
-Diesel 0.17 moves the annotation processor to its own artifact, adds bounded parallelism, asynchronous evaluation, and local environments, and fixes a data loss in `Queue.take()`.
+Diesel 0.18 adds virtual time for tests, in a new `diesel-test` artifact, builds the context of an application with resources, like the layers of other effect systems, and publishes its artifacts as Java modules.
 
-- **Separate annotation processor (breaking change):** the processor is now published as `com.github.tonivade:diesel-processor`, so the library no longer depends on JavaPoet. See [Installation](#installation). It also supports Gradle incremental compilation.
-- **Bounded parallelism:** `parTraverseN` and `parSequenceN` run a collection of programs in parallel, but no more than `n` at the same time. `parTraverse` runs all of them at once. See [Parallel collections](#parallel-collections).
-- **Local environments:** `local` runs a program with an environment derived from the current one, and `provide` with a given one, so each program can ask only for the context it needs. See [Changing the environment](#changing-the-environment-local-and-provide).
-- **Asynchronous evaluation:** `evalAsync` evaluates a program without blocking and returns a `Future` that can cancel it, and `evalAsyncOutcome` also calls a callback when the program ends. See [Evaluation](#evaluation).
-- **Typed timeouts:** `timeoutFail(delay, error)` fails with an error of type `E`, which can be retried, instead of raising a `TimeoutException`.
-- **Results as values:** `materialize()` returns the `Result` of a program as its value, typed error included.
-- **Lazy `traverse`:** `Combine.traverse` calls the function when the program is evaluated, one value at a time, and not for all of them when the program is created.
-- **Better error messages:** `evalOrElseThrow()` and `Result.getOrElseThrow()` include the error in the message of the `NoSuchElementException` they throw.
-- **Fixes:**
-  - `Queue.take()` could lose an element if it was cancelled, like by a `timeout`, just after taking it.
-  - `Fiber.cancel()` waited forever when it was called from the program being cancelled, like from one of its finalizers.
-  - Initializing `Result` and `Result.Success` from two threads at the same time could deadlock.
-  - Composing many releases in a `Resource` could throw a `StackOverflowError`.
+- **Virtual time (new artifact):** `TestClock`, in `com.github.tonivade:diesel-test`, evaluates programs with a clock that moves without waiting, so the delays of `sleep`, `timeout`, `retry`, and `repeat` take no real time, and `timed` measures virtual time. `run` moves the clock until the program ends, and `advance` moves it step by step. See [Testing with virtual time](#testing-with-virtual-time).
+- **Layers with `Resource`:** `andThen` acquires a resource with the value of another one as its context, and `local` and `provide` adapt or fix the context of a resource. `Combine.zip` and `Concurrent.parZip` combine from 2 to 9 resources, acquired one after the other or in parallel. See [Layers](#layers-building-the-context-with-resources).
+- **Shared resources:** `memoize()` acquires a resource lazily, at most once, the first time it's used, and releases it with the outer resource.
+- **Java modules:** the three artifacts are now modules: `com.github.tonivade.diesel`, `com.github.tonivade.diesel.processor`, and `com.github.tonivade.diesel.test`. They still work on the classpath.
+- **New example:** [`Game.java`](examples/Game.java), a game whose context is built with resources.
 
-**Upgrading from 0.16:**
+**Upgrading from 0.17:**
 
-- Replace `diesel` with `diesel-processor` in the annotation processor path. The library stays in `diesel`. The class of the processor is now `com.github.tonivade.diesel.processor.DieselAnnotationProcessor`, in case your build names it.
-- Use `Result.unit()` instead of the constant `Result.UNIT`, which has been removed.
-- The records that represent a program, like `Program.Pure` or `Program.Forked`, are no longer public. Create programs with the factory methods of `Program`.
-- The function passed to `traverse` is called again in each evaluation, and an exception it throws is raised by the program, not by `traverse` itself. `traverse`, `sequence`, and `parSequence` copy the collection when the program is created, and reject `null` elements.
+- `Resource.combine(other)` has been removed. Use `Combine.zip(resource, other, Tuple2::tuple)` instead.
+- In a modular application, replace `requires diesel;`, the automatic name of the 0.17 jar, with `requires com.github.tonivade.diesel;`.
+- The package `com.github.tonivade.diesel.internal` isn't part of the API: it's exported only to `diesel-test`, and it can change in any release.
 
 > Diesel is under active development. APIs and behavior may change between releases.
 
@@ -46,11 +37,14 @@ Diesel 0.17 moves the annotation processor to its own artifact, adds bounded par
 - [Concurrency](#concurrency)
 - [Supervised background work](#supervised-background-work)
 - [Shared state and synchronization](#shared-state-and-synchronization)
-- [Resource management](#resource-management)
-- [Schedules and time](#schedules-and-time)
 - [Asynchronous operations](#asynchronous-operations)
 - [Cancellation and resource safety](#cancellation-and-resource-safety)
+- [Resource management](#resource-management)
+  - [Layers: building the context with resources](#layers-building-the-context-with-resources)
 - [Retries, repetition and timing](#retries-repetition-and-timing)
+  - [Schedules and time](#schedules-and-time)
+  - [Delays and clocks](#delays-and-clocks)
+  - [Testing with virtual time](#testing-with-virtual-time)
 - [Evaluation](#evaluation)
 - [Source](#source)
 - [Easy Racer](#easy-racer)
@@ -65,19 +59,23 @@ Diesel uses modern Java APIs and language features. Make sure both the JDK used 
 
 ## Installation
 
-Diesel is published under the group `com.github.tonivade`, in two artifacts:
+Diesel is published under the group `com.github.tonivade`, in three artifacts:
 
 - **`diesel`**: the library.
 - **`diesel-processor`**: the annotation processor that generates the DSLs. You only need it if you use `@Diesel`.
+- **`diesel-test`**: utilities for tests, like [virtual time](#testing-with-virtual-time). You only need it in your tests.
+
+All of them are Java modules. In a modular application, require the library with `requires com.github.tonivade.diesel;`, and the test utilities with `requires com.github.tonivade.diesel.test;`.
 
 ### Gradle (Kotlin DSL)
 
-Add the library to the compile classpath, and the processor to the annotation processor path:
+Add the library to the compile classpath, the processor to the annotation processor path, and the test utilities to the test classpath:
 
 ```kotlin
 dependencies {
-    implementation("com.github.tonivade:diesel:0.17")
-    annotationProcessor("com.github.tonivade:diesel-processor:0.17")
+    implementation("com.github.tonivade:diesel:0.18")
+    annotationProcessor("com.github.tonivade:diesel-processor:0.18")
+    testImplementation("com.github.tonivade:diesel-test:0.18")
 }
 ```
 
@@ -105,7 +103,18 @@ Add the library as a dependency:
 <dependency>
     <groupId>com.github.tonivade</groupId>
     <artifactId>diesel</artifactId>
-    <version>0.17</version>
+    <version>0.18</version>
+</dependency>
+```
+
+And the test utilities, if you need them:
+
+```xml
+<dependency>
+    <groupId>com.github.tonivade</groupId>
+    <artifactId>diesel-test</artifactId>
+    <version>0.18</version>
+    <scope>test</scope>
 </dependency>
 ```
 
@@ -121,7 +130,7 @@ Configure the annotation processor in the Maven Compiler Plugin as well:
       <path>
         <groupId>com.github.tonivade</groupId>
         <artifactId>diesel-processor</artifactId>
-        <version>0.17</version>
+        <version>0.18</version>
       </path>
     </annotationProcessorPaths>
   </configuration>
@@ -683,9 +692,52 @@ var connection = Resource.make(
 var query = connection.use(conn -> executeQuery(conn));
 ```
 
-Resources can be composed with `map`, `evalMap`, `evalTap`, `flatMap`, `combine`, and `either`. When resources are composed, they are released in reverse order of acquisition. `Resource.from(...)` can adapt `AutoCloseable` values or values with an explicit release action, and `Resource.background(program)` manages a background program for the duration of its use.
+Resources can be composed with `map`, `evalMap`, `evalTap`, `flatMap`, and `either`, and combined with `Combine.zip` and `Concurrent.parZip`. When resources are composed, they are released in reverse order of acquisition. `Resource.from(...)` can adapt `AutoCloseable` values or values with an explicit release action, and `Resource.background(program)` manages a background program for the duration of its use.
 
 Use `Resource.makeCase(acquire, release)` when cleanup depends on how the resource was used. The release function receives an `Outcome`, which distinguishes `Succeeded`, `Failed`, `Errored`, and `Canceled`; this is useful for committing a transaction on success and rolling it back otherwise. `Resource.makeFull` and `makeCaseFull` allow selected waits during acquisition to be cancelable while keeping the acquisition/release protocol safe. Acquisition is otherwise uncancelable once it starts, so successfully acquired resources can always be released. `Resource.background(program)` manages a background fiber for the duration of a resource use.
+
+### Layers: building the context with resources
+
+Resources also build the context that programs need, like the layers of other effect systems. A resource has its own context, so it can depend on the values of other resources:
+
+- **`andThen(next)`** acquires the next resource with the value of this one as its context, and releases it before this one.
+- **`local(mapper)`** derives the context of a resource from another one, and **`provide(context)`** gives it a fixed one, like with [programs](#changing-the-environment-local-and-provide).
+- **`Combine.zip(r1, r2, ..., finisher)`** acquires from 2 to 9 independent resources, one after the other, and **`Concurrent.parZip(r1, r2, ..., finisher)`** acquires them in parallel. They're released in reverse order, and if one of them fails or is cancelled, the ones already acquired are released.
+
+The context of an application is usually a record that implements the service interfaces its programs require, built by zipping the resources of each service. A program runs with it through `use` and `provide`:
+
+```java
+record GameContext(Console.Service console, Random.Service random, GameRepository repository)
+    implements Console.Service, Random.Service {
+  // delegates each method to its service
+}
+
+static Resource<Config, GameError, GameContext> gameContext() {
+  return zip(consoleResource(), randomResource(), repositoryResource(), GameContext::new);
+}
+
+static Program<Config, GameError, Unit> application() {
+  return gameContext().use(context -> game().provide(context));
+}
+```
+
+The complete example is [`Game.java`](examples/Game.java).
+
+Each use of a resource acquires it again. To share a value among several resources, `flatMap` acquires it once, before the others:
+
+```java
+database.flatMap(db -> zip(repository.provide(db), audit.provide(db), Services::new))
+```
+
+and `memoize()` acquires it lazily, at most once, the first time it's used, and releases it when the outer resource is released. If nothing uses it, it's never acquired:
+
+```java
+database.memoize().use(db -> traverse(request -> request.needsDatabase()
+    ? db.use(request::query)
+    : request.answer(), requests))
+```
+
+The inner resource must be used only while the outer one is in use: afterwards, using it fails with an `IllegalStateException`.
 
 ## Retries, repetition and timing
 
@@ -728,6 +780,38 @@ var retried = callRemoteService().retry(retryPolicy);
 `Delay` is an immutable, non-negative duration value with factories for hours through nanoseconds, conversion from `Duration`, comparison, and scaling. It saturates at one year; `Delay.MAX` represents an unbounded wait for operations such as `sleep` and `timeout`.
 
 `Clock.Service` provides wall-clock time (`currentTime()` and `now()`) and monotonic time (`nanoTime()`). `Clock.currentTime()`, `Clock.now()`, and `Clock.nanoTime()` expose those values as programs. `Clock.timed(program)` and `Clock.timedResult(program)` measure elapsed time using the clock supplied by the context, which makes time-dependent code easier to test.
+
+### Testing with virtual time
+
+`TestClock`, in the [`diesel-test`](#installation) artifact, evaluates programs with a clock that moves without waiting. The delays of `sleep`, `timeout`, `retry`, and `repeat` expire when the clock reaches them, and `timed` measures virtual time, so a test of a retry with an hour between attempts takes no real time.
+
+`run` moves the clock until the program ends:
+
+```java
+var clock = TestClock.create();
+
+var result = clock.run(request.retry(3, Delay.ofHours(1)).timed());
+```
+
+`evalAsync` starts the program, and `advance` moves the clock, to check what happens in between:
+
+```java
+var future = clock.evalAsync(program);
+
+clock.advance(Delay.ofMinutes(59));
+assertThat(future).isNotDone();
+clock.advance(Delay.ofMinutes(1));
+assertThat(future).isDone();
+```
+
+`awaitIdle()` waits until all the programs are idle without moving the clock, and `pendingDelays()` returns how many delays haven't expired yet. `TestClock` is also a `Clock.Service` with the same time, so the programs that read the time from their context need it there: `clock.run(Clock.now(), clock)`.
+
+The clock moves from one delay to the next, and only when all the programs are idle: each one has finished, or waits for a delay or for another program. Keep in mind that:
+
+- Only the delays of the library are virtual. `Thread.sleep` takes real time, and the clock waits for it, up to 5 seconds.
+- A program that waits for something external, like a future completed by another library, looks idle, so the clock doesn't wait for it. Replace it in the test.
+- To limit how many programs run at the same time, use `clock.executor(n)`. With any other executor, except the default one, the clock can move too early if the machine is very busy.
+- Create a clock for each test: the programs that are still running keep using it.
 
 ## Evaluation
 
