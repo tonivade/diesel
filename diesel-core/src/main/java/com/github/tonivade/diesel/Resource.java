@@ -878,7 +878,8 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
     Program<S, Void, Unit> release(Outcome<?, ?> how) {
       return suspend(() -> {
         var current = acquisition.getAndSet(closed);
-        if (current == null) {
+        // nothing was acquired, or it was already released: the closed future never completes
+        if (current == null || current == closed) {
           return unit();
         }
         return pipe(
