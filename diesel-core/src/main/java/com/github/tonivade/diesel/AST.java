@@ -15,6 +15,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -386,8 +387,8 @@ final class AST {
    * program recursively, waits forever.
    *
    * <p>A fatal error, like an {@link OutOfMemoryError} or a {@link StackOverflowError}, skips the
-   * finalizers, see {@link Fatal}, so if the running evaluation dies with one, the waiting and the
-   * later evaluations wait forever too.
+   * finalizers, see {@link Fatal}, but the running evaluation passes it to the waiting ones before
+   * it leaves, so they fail with it too, and the next evaluation runs the program again.
    *
    * @param <S> the type of the state
    * @param <E> the type of the error
@@ -410,18 +411,25 @@ final class AST {
       this.current = requireNonNull(current);
     }
 
-    /** The program the interpreter runs in place of this one. */
-    Program<S, E, T> run() {
+    /**
+     * The program the interpreter runs in place of this one. When this evaluation runs the program
+     * for the others, it marks its stack with {@code leader}, called if a fatal error leaves it.
+     */
+    Program<S, E, T> run(Consumer<Consumer<Throwable>> leader) {
       return Program.suspend(() -> {
         var observed = state.get();
         return switch (observed) {
           case null -> throw new IllegalStateException("this should not happen");
           case Done<E, T>(var result) -> Program.from(result);
-          case Running<E, T>(var done) -> await(done);
+          case Running<E, T>(var done) -> await(done, leader);
           case Idle<E, T> _ -> {
             var running = new Running<E, T>(new CompletableFuture<>());
-            // if another evaluation claimed it first, look at the state again
-            yield state.compareAndSet(observed, running) ? lead(running) : run();
+            if (!state.compareAndSet(observed, running)) {
+              // another evaluation claimed it first, look at the state again
+              yield run(leader);
+            }
+            leader.accept(fatal -> abandon(running, fatal));
+            yield lead(running);
           }
         };
       });
@@ -444,14 +452,23 @@ final class AST {
           }));
     }
 
-    private Program<S, E, T> await(CompletableFuture<Optional<Result<E, T>>> done) {
+    // a fatal error skips the finalizer of lead: the others fail with it, like when they wait for
+    // a fork, and the next evaluation tries again
+    private void abandon(Running<E, T> running, Throwable fatal) {
+      if (state.compareAndSet(running, idle())) {
+        running.done().completeExceptionally(fatal);
+      }
+    }
+
+    private Program<S, E, T> await(
+        CompletableFuture<Optional<Result<E, T>>> done, Consumer<Consumer<Throwable>> leader) {
       // the wait is cancelable, and a cancelled waiter doesn't affect the others: join doesn't
       // cancel the future
       return pipe(
           Program.join(done.thenApply(Result::success)),
           outcome -> outcome
               .map(result -> Program.<S, E, T>from(result))
-              .orElseGet(this::run)); // the leader gave up: try again
+              .orElseGet(() -> run(leader))); // the leader gave up: try again
     }
 
     @SuppressWarnings("unchecked")
