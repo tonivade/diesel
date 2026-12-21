@@ -1692,6 +1692,212 @@ class ResourceTest {
     assertThat(log).containsExactly("acquire a", "acquire b", "release b", "release a");
   }
 
+  // memoize
+
+  @Test
+  void memoizeAcquiresOnceForSeveralUses() {
+    var result = resource("a").memoize()
+        .flatMap(shared -> Combine.zip(shared, shared, String::concat))
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("aa"));
+    assertThat(log).containsExactly("acquire a", "use aa", "release a");
+  }
+
+  @Test
+  void memoizeAcquiresNothingIfTheSharedResourceIsNotUsed() {
+    var result = resource("a").memoize().use(_ -> success("nothing")).eval();
+
+    assertThat(result).isEqualTo(Result.success("nothing"));
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void memoizeReleasesWhenTheOuterResourceEndsAfterAllTheUses() {
+    var result = resource("a").memoize()
+        .use(shared -> pipe(
+            shared.use(a -> use(a + "1")),
+            _ -> shared.use(a -> use(a + "2"))))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("a2"));
+    assertThat(log).containsExactly("acquire a", "use a1", "use a2", "release a");
+  }
+
+  @Test
+  void memoizeAcquiresOnceWhenTheSharedResourceIsUsedInParallel() {
+    var acquisitions = new AtomicInteger();
+    Resource<Void, String, String> slow = Resource.from(
+        pipe(
+            task(acquisitions::incrementAndGet),
+            _ -> Program.sleep(Delay.ofMillis(100)),
+            _ -> success("a")),
+        a -> log.add("release " + a));
+
+    var result = slow.memoize()
+        .flatMap(shared -> parZip(shared, shared, String::concat))
+        .use(this::use)
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("aa"));
+    assertThat(acquisitions).hasValue(1);
+    assertThat(log).containsExactly("use aa", "release a");
+  }
+
+  @Test
+  void whenTheAcquisitionOfAMemoizedResourceFailsEveryUseFailsWithoutTryingAgain() {
+    var attempts = new AtomicInteger();
+    Resource<Void, String, String> failing = Resource.eval(suspend(() -> {
+      attempts.incrementAndGet();
+      return failure("boom");
+    }));
+
+    var result = failing.memoize()
+        .use(shared -> Combine.recover(
+            shared.use(this::use),
+            _ -> shared.use(this::use)))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(attempts).hasValue(1);
+  }
+
+  @Test
+  void whenTheAcquisitionOfAMemoizedResourceThrowsParZipDoesNotSuppressTheExceptionInItself() {
+    Resource<Void, String, String> throwing = Resource.eval(raise(() -> new IllegalStateException("boom")));
+
+    var program = throwing.memoize()
+        .flatMap(shared -> parZip(shared, shared, String::concat))
+        .use(this::use);
+
+    assertThatThrownBy(program::eval)
+        .isInstanceOf(IllegalStateException.class).hasMessage("boom")
+        .satisfies(e -> assertThat(e.getSuppressed()).isEmpty());
+  }
+
+  @Test
+  void usingTheMemoizedResourceAfterTheOuterOneIsReleasedFailsWithoutAcquiring() {
+    var escaped = resource("a").memoize().use(Program::success).eval().getOrElseThrow();
+
+    assertThatThrownBy(() -> escaped.use(this::use).eval())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("memoized resource used after it was released");
+    assertThat(log).isEmpty();
+  }
+
+  @Test
+  void usingTheMemoizedResourceAgainAfterTheOuterOneIsReleasedFails() {
+    var escaped = resource("a").memoize()
+        .use(shared -> pipe(shared.use(this::use), _ -> success(shared)))
+        .eval()
+        .getOrElseThrow();
+
+    assertThatThrownBy(() -> escaped.use(this::use).eval())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("memoized resource used after it was released");
+    assertThat(log).containsExactly("acquire a", "use a", "release a");
+  }
+
+  @Test
+  void whenTheFirstAcquisitionIsCancelledAUseThatWasWaitingForItAcquiresAgain() {
+    var attempts = new AtomicInteger();
+    var waitingFirst = new CompletableFuture<Void>();
+    Resource<Void, String, String> firstWaitsForever = Resource.makeFull(
+        poll -> suspend(() -> attempts.incrementAndGet() == 1
+            ? pipe(task(() -> waitingFirst.complete(null)), _ -> poll.apply(never()))
+            : success("a")),
+        a -> task(() -> log.add("release " + a)));
+
+    var result = firstWaitsForever.memoize()
+        .use(shared -> pipe(
+            shared.use(this::use).fork(),
+            first -> pipe(
+                task(waitingFirst::join),
+                // the second use waits for the acquisition of the first one
+                _ -> shared.use(this::use).fork(),
+                second -> pipe(
+                    Program.sleep(Delay.ofMillis(100)),
+                    _ -> first.<Void, String>cancel(),
+                    _ -> second.join()))))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("a"));
+    assertThat(attempts).hasValue(2);
+    assertThat(log).containsExactly("use a", "release a");
+  }
+
+  @Test
+  void theOuterReleaseWaitsForAnAcquisitionInProgressAndReleasesIt() throws Exception {
+    var acquiring = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    Resource<Void, String, String> gated = Resource.from(
+        supply(() -> blockUntilOpen(acquiring, gate, "a")), a -> log.add("release " + a));
+
+    var outer = gated.memoize()
+        .use(shared -> pipe(
+            // a use that outlives the outer one, still acquiring when the outer one ends
+            shared.use(this::use).forkDaemon(),
+            _ -> task(acquiring::join),
+            _ -> success("done")))
+        .fork()
+        .evalOrElseThrow()
+        .future();
+
+    Thread.sleep(100);
+    assertThat(outer).isNotDone();
+
+    gate.complete(null);
+
+    assertThat(outer.get(5, TimeUnit.SECONDS)).isEqualTo(Result.success("done"));
+    assertThat(log).containsSubsequence("acquire a", "release a");
+    assertThat(log).containsOnlyOnce("acquire a", "release a");
+  }
+
+  @Test
+  void eachUseOfTheOuterResourceAcquiresAgain() {
+    var memoized = resource("a").memoize().flatMap(shared -> shared);
+
+    memoized.use(this::use).eval();
+    memoized.use(this::use).eval();
+
+    assertThat(log).containsExactly("acquire a", "use a", "release a", "acquire a", "use a", "release a");
+  }
+
+  @Test
+  void theMemoizedResourceIsReleasedWithTheOutcomeOfTheOuterUse() {
+    var result = transaction("a").memoize()
+        .use(shared -> shared.use(_ -> Program.<Void, String, String>failure("boom")))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.failure("boom"));
+    assertThat(log).containsExactly("begin a", "rollback a after Failed");
+  }
+
+  @Test
+  void whenTheAcquisitionOfAMemoizedResourceIsCancelledTheNextUseTriesAgain() {
+    var attempts = new AtomicInteger();
+    var waiting = new CompletableFuture<Void>();
+    Resource<Void, String, String> firstWaitsForever = Resource.makeFull(
+        poll -> suspend(() -> attempts.incrementAndGet() == 1
+            ? pipe(task(() -> waiting.complete(null)), _ -> poll.apply(never()))
+            : success("a")),
+        a -> task(() -> log.add("release " + a)));
+
+    var result = firstWaitsForever.memoize()
+        .use(shared -> pipe(
+            shared.use(this::use).fork(),
+            fiber -> pipe(
+                task(waiting::join),
+                _ -> fiber.<Void, String>cancel(),
+                _ -> shared.use(this::use))))
+        .eval();
+
+    assertThat(result).isEqualTo(Result.success("a"));
+    assertThat(attempts).hasValue(2);
+    assertThat(log).containsExactly("use a", "release a");
+  }
+
   @Test
   void parZipAcquiresNineResourcesInParallel() {
     var allStarted = new CountDownLatch(9);

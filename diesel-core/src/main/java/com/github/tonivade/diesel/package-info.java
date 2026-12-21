@@ -151,6 +151,31 @@
  * and {@code onExit}, as well as uncancelable and interruptible regions. Finalizers are protected
  * from cancellation so cleanup can complete.
  *
+ * <h2>Layers: building the context with resources</h2>
+ *
+ * <p>Resources also build the context that programs need, like the layers of other effect systems.
+ * A resource has its own context, so it can depend on the values of other resources:
+ * {@code andThen} acquires the next resource with the value of this one as its context, and
+ * releases it before this one. Like programs, a resource can derive its context from another one
+ * with {@code local}, or get a fixed one with {@code provide}.
+ *
+ * <p>Independent resources are combined with {@code Combine.zip}, which acquires them one after
+ * the other, or with {@code Concurrent.parZip}, which acquires them in parallel. In both cases they
+ * are released in reverse order, and if one of them fails, the ones already acquired are released.
+ * The context of an application is usually a record that implements the service interfaces its
+ * programs require, built by zipping the resources of each service, and a program runs with it
+ * through {@code use} and {@code provide}:
+ * <pre>{@code
+ * Resource<Config, Error, Context> context =
+ *     zip(database.andThen(repository), httpClient, Context::new);
+ * Program<Config, Error, T> runnable = context.use(program::provide);
+ * }</pre>
+ *
+ * <p>Each use of a resource acquires it again. To share a value among several resources,
+ * {@code flatMap} acquires it once, before the others, and {@code memoize} acquires it lazily,
+ * at most once, the first time it's used, and releases it with the outer resource. The
+ * {@code examples} directory includes a game whose context is built this way.
+ *
  * <h2>Schedules and time</h2>
  *
  * <p>{@link Schedule} describes reusable policies for retrying or repeating computations.
