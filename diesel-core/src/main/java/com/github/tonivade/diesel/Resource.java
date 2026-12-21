@@ -824,7 +824,9 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
   }
 
   // the acquisition of a memoized resource: empty until its first use, and then the outcome of
-  // that acquisition, which all the uses share. Closed once the outer resource is released
+  // that acquisition, which all the uses share. Closed once the outer resource is released.
+  // closed is a marker, compared by identity, hence the suppression
+  @SuppressWarnings("ReferenceEquality")
   private static final class Memo<S, E, A> {
 
     private final Resource<S, E, A> resource;

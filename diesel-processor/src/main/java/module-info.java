@@ -6,6 +6,8 @@
  * The annotation processor that generates the DSL of the interfaces annotated with
  * {@link com.github.tonivade.diesel.Diesel}.
  */
+// javapoet is an automatic module
+@SuppressWarnings("requires-automatic")
 module com.github.tonivade.diesel.processor {
 
   requires transitive java.compiler;

@@ -42,8 +42,9 @@ final class Fatal {
     return error instanceof VirtualMachineError;
   }
 
-  // XXX: https://www.baeldung.com/java-sneaky-throws
-  @SuppressWarnings("unchecked")
+  // XXX: https://www.baeldung.com/java-sneaky-throws. R is only in the return type on purpose: it
+  // never returns, and so a call can be the return value of a method of any type
+  @SuppressWarnings({"unchecked", "TypeParameterUnusedInFormals"})
   static <X extends Throwable, R> R sneakyThrow(Throwable t) throws X {
     throw (X) t;
   }

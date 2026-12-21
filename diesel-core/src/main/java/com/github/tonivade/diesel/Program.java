@@ -1700,6 +1700,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * @return a function that validates a value
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   static <S, E, T> Function<T, Program<S, Collection<E>, T>> validator(Validator<S, E, T>... validators) {
     return value -> validate(value, validators);
   }
@@ -1715,6 +1716,7 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
    * @return a new program representing the validation computation
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   static <S, E, T> Program<S, Collection<E>, T> validate(T value, Validator<S, E, T>... validators) {
     return traverse(v -> v.apply(value), validators)
         .transform(validations -> validations.fold(

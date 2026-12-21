@@ -68,6 +68,8 @@ public interface Console {
    * @param <E> The type of error.
    * @return A new console operation that format and writes a line of text to the console.
    */
+  // @FormatMethod would need a dependency on the Error Prone annotations, only for this method
+  @SuppressWarnings("AnnotateFormatMethod")
   static <S extends Service, E> Program<S, E, Unit> writeLine(String line, Object...params) {
     return inspect(state -> state.writeLine(line.formatted(params)));
   }

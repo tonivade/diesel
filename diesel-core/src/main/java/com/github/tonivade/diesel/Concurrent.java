@@ -203,6 +203,7 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, Unit> parAll(Program<S, E, T>... programs) {
     return parAll(DEFAULT_EXECUTOR, programs);
   }
@@ -225,6 +226,7 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E> Program<S, E, Unit> parAll(Executor executor, Program<S, E, ?>... programs) {
     return parAll(executor, List.of(programs));
   }
@@ -291,6 +293,7 @@ public final class Concurrent {
    * @return a new program representing the first successful computation
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, T> parAny(Program<S, E, T>... programs) {
     return parAny(List.of(programs));
   }
@@ -313,6 +316,7 @@ public final class Concurrent {
    * @return a new program representing the first successful computation
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, T> parAny(Executor executor, Program<S, E, T>... programs) {
     return parAny(executor, List.of(programs));
   }
@@ -383,6 +387,7 @@ public final class Concurrent {
    * @return a new program representing the parallel computation with sequenced results
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, Collection<T>> parSequence(Program<S, E, T>... programs) {
     return parSequence(DEFAULT_EXECUTOR, programs);
   }
@@ -407,6 +412,7 @@ public final class Concurrent {
    * @return a new program representing the parallel computation with sequenced results
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, Collection<T>> parSequence(Executor executor, Program<S, E, T>... programs) {
     return parSequence(executor, List.of(programs));
   }

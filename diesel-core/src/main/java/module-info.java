@@ -5,6 +5,9 @@
 /**
  * A library to write programs as values and run them later, with typed errors and structured concurrency.
  */
+// purefun-annotation and pcollections are automatic modules, and diesel-test isn't compiled with
+// diesel-core
+@SuppressWarnings({"requires-automatic", "requires-transitive-automatic", "module"})
 module com.github.tonivade.diesel {
 
   // Kind is a supertype of Program, Resource and Source

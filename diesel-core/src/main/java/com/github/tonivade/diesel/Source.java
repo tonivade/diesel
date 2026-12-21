@@ -95,6 +95,7 @@ public sealed interface Source<S, E, T> extends Kind<Source<S, E, ?>, T> {
    * @return a source containing the values
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   static <S, E, T> Source<S, E, T> of(T... values) {
     return from(List.of(values));
   }

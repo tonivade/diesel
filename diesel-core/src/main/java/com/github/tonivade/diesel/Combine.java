@@ -1197,6 +1197,7 @@ public final class Combine {
    * @return a collection of programs sequenced
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T> Program<S, E, Collection<T>> sequence(Program<S, E, T>... programs) {
     return sequence(List.of(programs));
   }
@@ -1234,6 +1235,7 @@ public final class Combine {
    * @return a new program representing the traversed computation with sequenced results
    */
   @SafeVarargs
+  @SuppressWarnings("varargs")
   public static <S, E, T, R> Program<S, E, Collection<R>> traverse(
       Function<? super T, ? extends Program<S, E, R>> function, T... values) {
     return traverse(function, List.of(values));

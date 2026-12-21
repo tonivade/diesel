@@ -474,14 +474,16 @@ public final class Queue<A> {
   // visible for testing
   enum Mode { WAIT, TRY, REQUEUE }
 
-  private sealed interface OfferResult<A> {}
+  // package-private, like register, which returns it to the tests
+  sealed interface OfferResult<A> {}
   private record Stored<A>() implements OfferResult<A> {}
   private record Handoff<A>(Deferred<Optional<A>> taker, A value) implements OfferResult<A> {}
   private record Blocked<A>(Deferred<Boolean> done) implements OfferResult<A> {}
   private record Full<A>() implements OfferResult<A> {}
   private record OfferClosed<A>() implements OfferResult<A> {}
 
-  private sealed interface TakeResult<A> {}
+  // package-private, like claim, which returns it to the tests
+  sealed interface TakeResult<A> {}
   private record Taken<A>(A value, Optional<Deferred<Boolean>> wake) implements TakeResult<A> {}
   private record Waiting<A>() implements TakeResult<A> {}
   private record Empty<A>() implements TakeResult<A> {}
