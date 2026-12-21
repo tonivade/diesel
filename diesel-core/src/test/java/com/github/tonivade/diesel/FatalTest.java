@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -144,6 +145,37 @@ class FatalTest {
     assertThat(waiting).failsWithin(Duration.ofSeconds(5))
         .withThrowableOfType(ExecutionException.class)
         .withCauseInstanceOf(StackOverflowError.class);
+  }
+
+  @Test
+  void theEvaluationsWaitingForANestedMemoizedProgramFailWithTheFatalErrorAtBothLevels() throws Exception {
+    var attempts = new AtomicInteger();
+    var running = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var inner = Program.<Void, Void, String>supply(() -> {
+      attempts.incrementAndGet();
+      running.complete(null);
+      gate.join();
+      throw new StackOverflowError();
+    }).memoized();
+    var outer = inner.map(value -> "outer " + value).memoized();
+
+    var leader = outer.evalAsync(null);
+    running.join();
+    // both programs are already running in the leader, so these evaluations wait for it
+    var waitingOuter = outer.evalAsync(null);
+    var waitingInner = inner.evalAsync(null);
+    // there's no way to know when they're waiting: give them time to get there
+    Thread.sleep(100);
+    gate.complete(null);
+
+    for (var evaluation : List.of(leader, waitingOuter, waitingInner)) {
+      assertThat(evaluation).failsWithin(Duration.ofSeconds(5))
+          .withThrowableOfType(ExecutionException.class)
+          .withCauseInstanceOf(StackOverflowError.class);
+    }
+    // nobody ran the program again: the waiting evaluations got the error of the leader
+    assertThat(attempts).hasValue(1);
   }
 
   private Program<Void, Void, String> recover() {
