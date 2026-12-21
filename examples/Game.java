@@ -80,6 +80,25 @@ public final class Game {
   record NumberFormatError(String input) implements GameError {}
 
   // ---------------------------------------------------------------------------
+  // Hints
+  // ---------------------------------------------------------------------------
+
+  enum Hint {
+    GREATER, LOWER, CORRECT;
+
+    // where the secret number is, compared with the guess
+    static Hint of(int secret, int guess) {
+      if (secret > guess) {
+        return GREATER;
+      }
+      if (secret < guess) {
+        return LOWER;
+      }
+      return CORRECT;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // Resources
   // ---------------------------------------------------------------------------
 
@@ -131,7 +150,7 @@ public final class Game {
 
   static Program<GameContext, GameError, Unit> randomNumber(Ref<Integer> reference) {
     return pipe(
-        nextInt(10),
+        nextInt(100),
         reference::set
     );
   }
@@ -139,13 +158,22 @@ public final class Game {
   static Program<GameContext, GameError, Unit> loop(Ref<Integer> reference) {
     return pipe(
         readNumber(),
-        number -> checkNumber(reference, number),
-        branch(
-            () -> pipe(
-                writeLine("YOU WIN!!"),
-                _ -> saveResult(reference)
-            ),
-            () -> loop(reference)
+        number -> pipe(
+            checkNumber(reference, number),
+            hint -> switch (hint) {
+              case CORRECT -> pipe(
+                  writeLine("YOU WIN!!"),
+                  _ -> saveResult(reference)
+              );
+              case GREATER -> pipe(
+                  writeLine("The number is greater than " + number),
+                  _ -> loop(reference)
+              );
+              case LOWER -> pipe(
+                  writeLine("The number is lower than " + number),
+                  _ -> loop(reference)
+              );
+            }
         )
     );
   }
@@ -160,7 +188,7 @@ public final class Game {
   static Program<GameContext, GameError, Integer> readNumber() {
     return recover(
         pipe(
-            prompt("Enter a number between 0 and 9"),
+            prompt("Enter a number between 0 and 99"),
             value -> attempt(
                 () -> Integer.parseInt(value),
                 _ -> new NumberFormatError(value)
@@ -173,10 +201,10 @@ public final class Game {
     );
   }
 
-  static Program<GameContext, GameError, Boolean> checkNumber(Ref<Integer> reference, int number) {
+  static Program<GameContext, GameError, Hint> checkNumber(Ref<Integer> reference, int number) {
     return chain(
         reference.get(),
-        value -> value == number
+        value -> Hint.of(value, number)
     );
   }
 
