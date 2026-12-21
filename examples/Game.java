@@ -92,10 +92,7 @@ public final class Game {
   }
 
   static Resource<Config, GameError, GameRepository> repositoryResource() {
-    return Resource.from(
-        config -> openRepository(config),
-        GameRepository::close
-    );
+    return Resource.from(Game::openRepository);
   }
 
   static GameRepository openRepository(Config config) {
@@ -105,9 +102,9 @@ public final class Game {
 
   static Resource<Config, GameError, GameContext> gameContext() {
     return zip(
-        consoleResource(), 
-        randomResource(), 
-        repositoryResource(), 
+        consoleResource(),
+        randomResource(),
+        repositoryResource(),
         GameContext::new);
   }
 
@@ -163,7 +160,7 @@ public final class Game {
   static Program<GameContext, GameError, Integer> readNumber() {
     return recover(
         pipe(
-            prompt("Enter a number"),
+            prompt("Enter a number between 0 and 9"),
             value -> attempt(
                 () -> Integer.parseInt(value),
                 _ -> new NumberFormatError(value)
