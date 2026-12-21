@@ -674,18 +674,17 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Finisher2<T0, T1, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         (f0, f1) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Finisher2<T0, T1, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        (f0, f1) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -714,20 +713,19 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Finisher3<T0, T1, T2, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         (f0, f1, f2) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Finisher3<T0, T1, T2, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        (f0, f1, f2) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -758,22 +756,21 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Finisher4<T0, T1, T2, T3, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         (f0, f1, f2, f3) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Finisher4<T0, T1, T2, T3, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        (f0, f1, f2, f3) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -806,24 +803,23 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, T4, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Program<S, E, T4> p4,
-     Finisher5<T0, T1, T2, T3, T4, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         p4.fork(executor),
-         (f0, f1, f2, f3, f4) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Program<S, E, T4> p4,
+      Finisher5<T0, T1, T2, T3, T4, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        p4.fork(executor),
+        (f0, f1, f2, f3, f4) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3, f4),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -858,26 +854,25 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, T4, T5, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Program<S, E, T4> p4,
-     Program<S, E, T5> p5,
-     Finisher6<T0, T1, T2, T3, T4, T5, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         p4.fork(executor),
-         p5.fork(executor),
-         (f0, f1, f2, f3, f4, f5) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Program<S, E, T4> p4,
+      Program<S, E, T5> p5,
+      Finisher6<T0, T1, T2, T3, T4, T5, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        p4.fork(executor),
+        p5.fork(executor),
+        (f0, f1, f2, f3, f4, f5) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3, f4, f5),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), f5.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -914,28 +909,27 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, T4, T5, T6, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Program<S, E, T4> p4,
-     Program<S, E, T5> p5,
-     Program<S, E, T6> p6,
-     Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         p4.fork(executor),
-         p5.fork(executor),
-         p6.fork(executor),
-         (f0, f1, f2, f3, f4, f5, f6) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Program<S, E, T4> p4,
+      Program<S, E, T5> p5,
+      Program<S, E, T6> p6,
+      Finisher7<T0, T1, T2, T3, T4, T5, T6, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        p4.fork(executor),
+        p5.fork(executor),
+        p6.fork(executor),
+        (f0, f1, f2, f3, f4, f5, f6) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3, f4, f5, f6),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), f5.resultNow(), f6.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -974,30 +968,29 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Program<S, E, T4> p4,
-     Program<S, E, T5> p5,
-     Program<S, E, T6> p6,
-     Program<S, E, T7> p7,
-     Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         p4.fork(executor),
-         p5.fork(executor),
-         p6.fork(executor),
-         p7.fork(executor),
-         (f0, f1, f2, f3, f4, f5, f6, f7) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Program<S, E, T4> p4,
+      Program<S, E, T5> p5,
+      Program<S, E, T6> p6,
+      Program<S, E, T7> p7,
+      Finisher8<T0, T1, T2, T3, T4, T5, T6, T7, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        p4.fork(executor),
+        p5.fork(executor),
+        p6.fork(executor),
+        p7.fork(executor),
+        (f0, f1, f2, f3, f4, f5, f6, f7) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3, f4, f5, f6, f7),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), f5.resultNow(), f6.resultNow(), f7.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
 
   /**
@@ -1038,32 +1031,31 @@ public final class Concurrent {
    * @return a new program representing the parallel computation
    */
   public static <S, E, T0, T1, T2, T3, T4, T5, T6, T7, T8, R> Program<S, E, R> parZip(
-     Program<S, E, T0> p0,
-     Program<S, E, T1> p1,
-     Program<S, E, T2> p2,
-     Program<S, E, T3> p3,
-     Program<S, E, T4> p4,
-     Program<S, E, T5> p5,
-     Program<S, E, T6> p6,
-     Program<S, E, T7> p7,
-     Program<S, E, T8> p8,
-     Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher,
-     Executor executor) {
-       return zip(
-         p0.fork(executor),
-         p1.fork(executor),
-         p2.fork(executor),
-         p3.fork(executor),
-         p4.fork(executor),
-         p5.fork(executor),
-         p6.fork(executor),
-         p7.fork(executor),
-         p8.fork(executor),
-         (f0, f1, f2, f3, f4, f5, f6, f7, f8) ->
-          Fiber.<S, E, R>joinAll(
+      Program<S, E, T0> p0,
+      Program<S, E, T1> p1,
+      Program<S, E, T2> p2,
+      Program<S, E, T3> p3,
+      Program<S, E, T4> p4,
+      Program<S, E, T5> p5,
+      Program<S, E, T6> p6,
+      Program<S, E, T7> p7,
+      Program<S, E, T8> p8,
+      Finisher9<T0, T1, T2, T3, T4, T5, T6, T7, T8, R> finisher,
+      Executor executor) {
+    return zip(
+        p0.fork(executor),
+        p1.fork(executor),
+        p2.fork(executor),
+        p3.fork(executor),
+        p4.fork(executor),
+        p5.fork(executor),
+        p6.fork(executor),
+        p7.fork(executor),
+        p8.fork(executor),
+        (f0, f1, f2, f3, f4, f5, f6, f7, f8) -> Fiber.<S, E, R>joinAll(
             List.of(f0, f1, f2, f3, f4, f5, f6, f7, f8),
             () -> Result.zip(f0.resultNow(), f1.resultNow(), f2.resultNow(), f3.resultNow(), f4.resultNow(), f5.resultNow(), f6.resultNow(), f7.resultNow(), f8.resultNow(), finisher)))
-        .flatMap(identity());
+      .flatMap(identity());
   }
   // END GENERATED parZip
 

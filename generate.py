@@ -121,16 +121,15 @@ program_parzip_template = environment.from_string("""
  * @return a new program representing the parallel computation
  */
 public static <S, E, {% for i in range(value) %}T{{ i }}, {% endfor %}R> Program<S, E, R> parZip(
-  {% for i in range(value) %} Program<S, E, T{{ i }}> p{{ i }},
-  {% endfor %} Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher,
-   Executor executor) {
-     return zip(
-      {% for i in range(value) %} p{{ i }}.fork(executor),
-      {% endfor %} ({% for i in range(value) %}f{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}) ->
-        Fiber.<S, E, R>joinAll(
+{% for i in range(value) %}    Program<S, E, T{{ i }}> p{{ i }},
+{% endfor %}    Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> finisher,
+    Executor executor) {
+  return zip(
+{% for i in range(value) %}      p{{ i }}.fork(executor),
+{% endfor %}      ({% for i in range(value) %}f{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}) -> Fiber.<S, E, R>joinAll(
           List.of({% for i in range(value) %}f{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}),
           () -> Result.zip({% for i in range(value) %}f{{ i }}.resultNow(), {% endfor %}finisher)))
-      .flatMap(identity());
+    .flatMap(identity());
 }
 """)
 
