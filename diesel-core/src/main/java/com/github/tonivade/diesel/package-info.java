@@ -164,6 +164,23 @@
  * operations. {@link Clock} exposes wall-clock and monotonic time through the program context,
  * allowing time-dependent code to be tested with a supplied clock.
  *
+ * <p>Time-dependent programs can also be tested without waiting, with virtual time. The
+ * {@code TestClock} of the {@code diesel-test} artifact evaluates programs with a clock that moves
+ * without waiting: their delays, like in {@code sleep}, {@code timeout}, {@code retry}, and
+ * {@code repeat}, expire when the clock reaches them. Its {@code run} method moves the clock until
+ * the program ends, so a retry with an hour between attempts finishes at once, and
+ * {@code advance} moves it step by step, to check what happens in between. It's also a
+ * {@link Clock.Service}, so the programs that read the time from their context see the same time:
+ * <pre>{@code
+ * var clock = TestClock.create();
+ *
+ * var result = clock.run(request.retry(3, Delay.ofHours(1)).timed());
+ * }</pre>
+ *
+ * <p>Only the delays of the library are virtual: {@code Thread.sleep}, or waiting for something
+ * external like a future completed by another library, isn't controlled by the clock. The
+ * documentation of {@code TestClock} explains how to deal with them.
+ *
  * <h2>Lazy sources</h2>
  *
  * <p>{@link Source} represents a lazy sequence of programs, similar to a stream. Sources can be
