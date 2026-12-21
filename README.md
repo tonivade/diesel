@@ -462,6 +462,52 @@ Choose an executor appropriate to the work. Virtual threads are a good default f
 >
 > A bigger pool only makes it less likely. Use the bounded pool just for the innermost programs, which don't wait for others, and the default virtual threads for the ones that do. To limit concurrency without a bounded pool, use [`parTraverseN`](#parallel-collections) or a [`Semaphore`](#semaphores-semaphore).
 
+### Diesel and Java's structured concurrency
+
+Java's structured concurrency (`StructuredTaskScope`, final in Java 28, due in March 2027, JEP 543)
+and Diesel share the same principle: concurrent tasks have an owner, they can't outlive it unless
+they're started to do so (see [Fibers](#fibers) for the forks with no owner in Diesel), and when one
+of them fails, its siblings are cancelled. The difference is in how you write them: a
+`StructuredTaskScope` is a block of imperative code that forks threads and waits for them, while in
+Diesel the concurrency is part of a program, which is a value.
+
+The same example in both styles, two calls in parallel that fail together:
+
+```java
+// StructuredTaskScope (Java 28)
+Response response(String id) throws ExecutionException, InterruptedException {
+  try (var scope = StructuredTaskScope.open()) {
+    Subtask<User> user = scope.fork(() -> findUser(id));
+    Subtask<Order> order = scope.fork(() -> findOrder(id));
+    scope.join(); // throws if one fails, after cancelling the other
+    return new Response(user.get(), order.get());
+  }
+}
+
+// Diesel
+Program<Context, AppError, Response> response(String id) {
+  return parZip(findUser(id), findOrder(id), Response::new);
+}
+```
+
+| | `StructuredTaskScope` | Diesel |
+|---|---|---|
+| **Scope** | A `try`-with-resources block: `close()` waits until every subtask has finished | The program that forks: a fiber owns its forks, and so does each branch of `parZip`, `parAll`, etc. |
+| **When it runs** | Right away, when the code reaches it | When the program is evaluated, and again on each evaluation |
+| **Failure policy** | A `Joiner`: `awaitAllSuccessfulOrThrow` (the default), `allSuccessfulOrThrow`, `anySuccessfulOrThrow`, `allUntil`, or a custom one | A combinator: `parZip`, `parAll` and `parSequence` (all succeed), `parAny` (any one succeeds), `either` and `race` |
+| **Errors** | Exceptions: with the default `Joiner`s, `join()` throws a checked `ExecutionException` with the failure as its cause | Typed failures (`E`) kept separate from exceptions |
+| **Cancellation** | Interrupting the threads of the subtasks, so blocking calls that respond to interruption stop | Cooperative, at each step of the program and in its waits: sleeps, futures, queues, semaphores. A blocking call inside `task` or `supply` isn't interrupted, unless it's an `interruptibleTask` |
+| **Cleanup** | `try`/`finally` inside each subtask | `bracket`, `Resource`, `onExit` and `ensuring`, which receive the `Outcome`, and the owner waits for them |
+| **Timeouts** | One for the whole scope: `open(cf -> cf.withTimeout(duration))` | `timeout`/`timeoutFail` on any program, at any level |
+| **Bounded parallelism** | Not included: use a `Semaphore` | `parTraverseN`, `parSequenceN` |
+| **Escaping the scope** | Not allowed | `forkDaemon()`, or a `Supervisor` bounded by its own scope |
+| **Context** | `ScopedValue`, inherited by the subtasks | The environment `S` of the program, with `local` and `provide` |
+| **Testing time** | Real time | Virtual time with [`TestClock`](#testing-with-virtual-time) |
+
+In both, the subtasks run in virtual threads by default. Code that doesn't respond to cancellation,
+like a CPU-bound loop, finishes before its task can stop, and in Diesel, so does a blocking call
+inside an ordinary `task` or `supply`.
+
 ## Supervised background work
 
 A normal `fork()` from a program that runs in a fiber creates a child fiber whose lifetime is linked to that program: when it finishes or is cancelled, the child is cancelled too. Use `Supervisor` when background work must be allowed to outlive the request or program that started it, while still having an explicit owner responsible for shutting it down.
