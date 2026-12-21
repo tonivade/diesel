@@ -24,11 +24,14 @@ import com.github.tonivade.diesel.Program.Poll;
 import com.github.tonivade.purefun.Kind;
 import java.util.List;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A resource whose acquisition and release are managed together.
@@ -254,6 +257,39 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    */
   public <R> Resource<R, E, A> provide(S environment) {
     return local(_ -> environment);
+  }
+
+  /**
+   * Shares this resource: returns a resource whose value is another resource, which acquires this
+   * one at most once, the first time it's used, and gives the same value to every use.
+   *
+   * <p>The inner resource can be used any number of times while the outer one is in use, even
+   * concurrently: the first use acquires this resource, with its own environment, and the others
+   * wait for it and get the same value. Releasing the inner resource does nothing: this resource is
+   * released when the outer one is, after all its uses, with the outcome of the outer use. If the
+   * inner resource is never used, nothing is acquired or released.
+   *
+   * <p>If the acquisition fails or throws an exception, every use fails the same way, and it isn't
+   * tried again. If it's cancelled, the next use tries again.
+   *
+   * <p>Each use of the outer resource shares its own value: using the outer resource again acquires
+   * this one again. Unlike {@link #flatMap(Function)}, which acquires this resource before anything
+   * else, the acquisition is lazy: if no use needs it, it's never acquired. For instance, a database
+   * that only some requests need is opened at most once, by the first request that needs it, and
+   * not at all if none does:
+   * <pre>{@code
+   * database.memoize().use(db -> traverse(requests, request -> request.needsDatabase()
+   *     ? db.use(request::query)
+   *     : request.answer()))
+   * }</pre>
+   *
+   * @return a resource whose value acquires this resource at most once
+   */
+  public Resource<S, E, Resource<S, E, A>> memoize() {
+    return new Resource<>(_ -> supply(() -> {
+      var memo = new Memo<>(this);
+      return tuple(memo.resource(), memo::release);
+    }));
   }
 
   /**
@@ -777,6 +813,78 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
         }),
         ta.second())
         .map(tb -> tuple(tb.first(), tb.second().andThen(ta.second())));
+  }
+
+  // the acquisition of a memoized resource: empty until its first use, and then the outcome of
+  // that acquisition, which all the uses share
+  private static final class Memo<S, E, A> {
+
+    private final Resource<S, E, A> resource;
+    private final AtomicReference<@Nullable CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>>> acquisition =
+        new AtomicReference<>();
+
+    private Memo(Resource<S, E, A> resource) {
+      this.resource = resource;
+    }
+
+    Resource<S, E, A> resource() {
+      return new Resource<>(this::acquire);
+    }
+
+    // the first use acquires, and the others wait for it, while they can be cancelled. The uses
+    // release nothing: the release is for the outer resource
+    private Program<S, E, Tuple2<A, Release<S>>> acquire(Poll poll) {
+      return suspend(() -> {
+        var mine = new CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>>();
+        var current = acquisition.compareAndExchange(null, mine);
+        if (current == null) {
+          return resource.acquire.apply(poll)
+              .onExit(outcome -> task(() -> complete(mine, outcome)))
+              .map(ta -> tuple(ta.first(), noRelease()));
+        }
+        return pipe(
+            poll.apply(Memo.<S, E, Outcome<E, Tuple2<A, Release<S>>>>await(current)),
+            outcome -> shared(poll, outcome));
+      });
+    }
+
+    // a cancelled acquisition is forgotten before the others see it, so the next use tries again
+    private void complete(
+        CompletableFuture<Outcome<E, Tuple2<A, Release<S>>>> mine, Outcome<E, Tuple2<A, Release<S>>> outcome) {
+      if (outcome instanceof Outcome.Canceled) {
+        acquisition.compareAndSet(mine, null);
+      }
+      mine.complete(outcome);
+    }
+
+    private Program<S, E, Tuple2<A, Release<S>>> shared(Poll poll, Outcome<E, Tuple2<A, Release<S>>> outcome) {
+      return switch (outcome) {
+        case Outcome.Succeeded<E, Tuple2<A, Release<S>>>(var acquired) -> success(tuple(acquired.first(), noRelease()));
+        case Outcome.Canceled<E, Tuple2<A, Release<S>>> _ -> acquire(poll);
+        default -> failWith(outcome);
+      };
+    }
+
+    // releases what the first use acquired, if any, once its acquisition ends
+    Program<S, Void, Unit> release(Outcome<?, ?> how) {
+      return suspend(() -> {
+        var current = acquisition.get();
+        if (current == null) {
+          return unit();
+        }
+        return pipe(
+            Memo.<S, Void, Outcome<E, Tuple2<A, Release<S>>>>await(current),
+            outcome -> releaseIfAcquired(outcome, how));
+      });
+    }
+
+    private static <S, F, T> Program<S, F, T> await(CompletableFuture<T> future) {
+      return Program.join(future.thenApply(Result::<F, T>success));
+    }
+
+    private static <S> Release<S> noRelease() {
+      return _ -> unit();
+    }
   }
 
   // the acquisition in its own program, for Concurrent.parZip: uncancelable, like in use, but with
