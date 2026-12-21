@@ -11,15 +11,40 @@ finisher_template = environment.from_string("""/*
 package com.github.tonivade.diesel.function;
 
 // generated code
+/**
+ * A function of {{ value }} values, used to combine the results of {{ value }} programs, resources or
+ * results, like in {@code zip} or {@code parZip}.
+ *
+{% for i in range(value) %} * @param <T{{ i }}> the type of the value in position {{ i }}
+{% endfor %} * @param <R> the type of the combined value
+ */
 @FunctionalInterface
 public interface Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}R> {
- 
+
+  /**
+   * Combines the given values.
+   *
+{% for i in range(value) %}   * @param t{{ i }} the value in position {{ i }}
+{% endfor %}   * @return the combined value
+   */
   R apply({% for i in range(value) %}T{{ i }} t{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %});
 
+  /**
+   * Returns a finisher that keeps the first value and ignores the {% if value == 2 %}other{% else %}others{% endif %}.
+   *
+{% for i in range(value) %}   * @param <T{{ i }}> the type of the value in position {{ i }}
+{% endfor %}   * @return a finisher that returns the first value
+   */
   static <{% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}> Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}T0> first() {
     return (t0{% for i in range(value - 1) %}, _{% endfor %}) -> t0;
   }
-  
+
+  /**
+   * Returns a finisher that keeps the last value and ignores the {% if value == 2 %}other{% else %}others{% endif %}.
+   *
+{% for i in range(value) %}   * @param <T{{ i }}> the type of the value in position {{ i }}
+{% endfor %}   * @return a finisher that returns the last value
+   */
   static <{% for i in range(value) %}T{{ i }}{% if i < value - 1 %}, {% endif %}{% endfor %}> Finisher{{ value }}<{% for i in range(value) %}T{{ i }}, {% endfor %}T{{ value -1 }}> last() {
     return ({% for i in range(value - 1) %}_, {% endfor %}t{{ value - 1}}) -> t{{ value - 1}};
   }
@@ -292,7 +317,7 @@ def write(path, text):
     file.write(text)
 
 for i in range(2, 10):
-  write(SOURCES / f"function/Finisher{i}.java", finisher_template.render(value=i))
+  write(SOURCES / f"function/Finisher{i}.java", finisher_template.render(value=i) + "\n")
 
 # each section is filled in its file, between the BEGIN and END markers, with each template for
 # every arity, from 2 to 9: several templates in a section are interleaved, arity by arity
