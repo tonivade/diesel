@@ -241,8 +241,8 @@ final class Interpreter {
         // programs this evaluation runs for others are told first, so they don't wait forever
         if (Fatal.isFatal(e)) {
           abandonLeaders(stack, e);
+          throw (VirtualMachineError) e;
         }
-        rethrowIfFatal(e);
         // unwind to the nearest catchAll, discarding the continuations inside its scope and
         // running the finalizers found on the way
         var resumed = false;

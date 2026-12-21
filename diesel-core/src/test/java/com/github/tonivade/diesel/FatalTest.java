@@ -83,17 +83,42 @@ class FatalTest {
   void aFatalErrorInAMemoizedProgramDoesNotLeaveTheNextEvaluationWaiting() {
     var attempts = new AtomicInteger();
     var program = Program.<Void, Void, String>supply(() -> {
-      if (attempts.incrementAndGet() == 1) {
+      if (attempts.incrementAndGet() < 3) {
         throw new StackOverflowError();
       }
       return "ok";
     }).memoized();
 
     assertThatThrownBy(program::eval).isInstanceOf(StackOverflowError.class);
+    // the evaluation abandoned before doesn't affect this one
+    assertThat(program.evalAsync(null)).failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(StackOverflowError.class);
 
     // asynchronous, so a regression fails the test instead of waiting forever
     assertThat(program.evalAsync(null)).succeedsWithin(Duration.ofSeconds(5))
         .isEqualTo(Result.success("ok"));
+    assertThat(attempts).hasValue(3);
+  }
+
+  @Test
+  void aFatalErrorInANestedMemoizedProgramDoesNotLeaveEitherOfThemWaiting() {
+    var attempts = new AtomicInteger();
+    var inner = Program.<Void, Void, String>supply(() -> {
+      if (attempts.incrementAndGet() == 1) {
+        throw new StackOverflowError();
+      }
+      return "inner";
+    }).memoized();
+    var outer = inner.map(value -> "outer " + value).memoized();
+
+    assertThatThrownBy(outer::eval).isInstanceOf(StackOverflowError.class);
+
+    // both were running in the same evaluation, so both have to try again
+    assertThat(outer.evalAsync(null)).succeedsWithin(Duration.ofSeconds(5))
+        .isEqualTo(Result.success("outer inner"));
+    assertThat(inner.evalAsync(null)).succeedsWithin(Duration.ofSeconds(5))
+        .isEqualTo(Result.success("inner"));
     assertThat(attempts).hasValue(2);
   }
 

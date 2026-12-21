@@ -387,8 +387,8 @@ final class AST {
    * program recursively, waits forever.
    *
    * <p>A fatal error, like an {@link OutOfMemoryError} or a {@link StackOverflowError}, skips the
-   * finalizers, see {@link Fatal}, so if the running evaluation dies with one, the waiting and the
-   * later evaluations wait forever too.
+   * finalizers, see {@link Fatal}, but the running evaluation passes it to the waiting ones before
+   * it leaves, so they fail with it too, and the next evaluation runs the program again.
    *
    * @param <S> the type of the state
    * @param <E> the type of the error
