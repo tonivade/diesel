@@ -12,6 +12,9 @@ import static com.github.tonivade.diesel.Program.task;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -74,6 +77,48 @@ class FatalTest {
     var program = parAll(fatal(), Program.<Void, Void, String>success("other"));
 
     assertThatThrownBy(program::eval).isInstanceOf(StackOverflowError.class);
+  }
+
+  @Test
+  void aFatalErrorInAMemoizedProgramDoesNotLeaveTheNextEvaluationWaiting() {
+    var attempts = new AtomicInteger();
+    var program = Program.<Void, Void, String>supply(() -> {
+      if (attempts.incrementAndGet() == 1) {
+        throw new StackOverflowError();
+      }
+      return "ok";
+    }).memoized();
+
+    assertThatThrownBy(program::eval).isInstanceOf(StackOverflowError.class);
+
+    // asynchronous, so a regression fails the test instead of waiting forever
+    assertThat(program.evalAsync(null)).succeedsWithin(Duration.ofSeconds(5))
+        .isEqualTo(Result.success("ok"));
+    assertThat(attempts).hasValue(2);
+  }
+
+  @Test
+  void anEvaluationWaitingForAMemoizedProgramFailsWithTheFatalErrorOfTheOneThatRunsIt() {
+    var running = new CompletableFuture<Void>();
+    var gate = new CompletableFuture<Void>();
+    var program = Program.<Void, Void, String>supply(() -> {
+      running.complete(null);
+      gate.join();
+      throw new StackOverflowError();
+    }).memoized();
+
+    var leader = program.evalAsync(null);
+    running.join();
+    // the program is already running, so this evaluation waits for the other one
+    var waiting = program.evalAsync(null);
+    gate.complete(null);
+
+    assertThat(leader).failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(StackOverflowError.class);
+    assertThat(waiting).failsWithin(Duration.ofSeconds(5))
+        .withThrowableOfType(ExecutionException.class)
+        .withCauseInstanceOf(StackOverflowError.class);
   }
 
   private Program<Void, Void, String> recover() {

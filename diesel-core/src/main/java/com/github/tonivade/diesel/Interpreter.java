@@ -29,6 +29,7 @@ import com.github.tonivade.diesel.AST.UncancelableWith;
 import com.github.tonivade.diesel.Frame.CatchFrame;
 import com.github.tonivade.diesel.Frame.FinalizerFrame;
 import com.github.tonivade.diesel.Frame.FoldFrame;
+import com.github.tonivade.diesel.Frame.LeaderFrame;
 import com.github.tonivade.diesel.Frame.LocalFrame;
 import com.github.tonivade.diesel.Frame.Region;
 import com.github.tonivade.diesel.Frame.RemaskFrame;
@@ -149,6 +150,9 @@ final class Interpreter {
                 case CatchFrame _ -> {
                   // leaving a catchAll scope normally, its handler no longer applies
                 }
+                case LeaderFrame _ -> {
+                  // the memoized program has published its result
+                }
               }
             }
           }
@@ -228,12 +232,16 @@ final class Interpreter {
             var parent = forked.daemon() || !regions.isEmpty() ? CancelToken.NONE : token;
             current = Program.success(new Fiber<>(startFork(state, parent, forked.current(), forked.executor())));
           }
-          case Memoized memoized -> {
-            current = memoized.run();
+          case Memoized<?, ?, ?> memoized -> {
+            current = memoized.run(leader -> stack.push(Frame.leader(leader)));
           }
         }
       } catch (Throwable e) {
-        // a fatal error leaves right away: no catchAll and no finalizers, see Fatal
+        // a fatal error leaves right away: no catchAll and no finalizers, see Fatal. The memoized
+        // programs this evaluation runs for others are told first, so they don't wait forever
+        if (Fatal.isFatal(e)) {
+          abandonLeaders(stack, e);
+        }
         rethrowIfFatal(e);
         // unwind to the nearest catchAll, discarding the continuations inside its scope and
         // running the finalizers found on the way
@@ -276,8 +284,20 @@ final class Interpreter {
             case TransformFrame _ -> {
               // a continuation inside the catchAll scope, discarded
             }
+            case LeaderFrame _ -> {
+              // the finalizer of the memoized program, already run, has let the others try again
+            }
           }
         }
+      }
+    }
+  }
+
+  // the stack is discarded anyway: the fatal error leaves the interpreter
+  private static void abandonLeaders(Deque<Frame> stack, Throwable fatal) {
+    for (var frame : stack) {
+      if (frame instanceof LeaderFrame(var onFatal)) {
+        onFatal.accept(fatal);
       }
     }
   }

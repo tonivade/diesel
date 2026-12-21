@@ -13,8 +13,9 @@ package com.github.tonivade.diesel;
  * {@link Throwable}, including other errors like an {@link AssertionError}, is handled like an
  * exception.
  *
- * <p>Where a program waits for another one, like a fork, the fatal error is still passed to the
- * future it waits for before it is rethrown, so the waiting program fails instead of waiting forever.
+ * <p>Where a program waits for another one, like a fork, or a memoized program that another
+ * evaluation is running, the fatal error is still passed to the program that waits before it is
+ * rethrown, so the waiting program fails instead of waiting forever.
  */
 final class Fatal {
 
@@ -26,9 +27,19 @@ final class Fatal {
    * @param error the error that was caught
    */
   static void rethrowIfFatal(Throwable error) {
-    if (error instanceof VirtualMachineError fatal) {
-      throw fatal;
+    if (isFatal(error)) {
+      throw (VirtualMachineError) error;
     }
+  }
+
+  /**
+   * Whether the error is fatal.
+   *
+   * @param error the error that was caught
+   * @return true if the error is fatal
+   */
+  static boolean isFatal(Throwable error) {
+    return error instanceof VirtualMachineError;
   }
 
   // XXX: https://www.baeldung.com/java-sneaky-throws

@@ -4,6 +4,7 @@
  */
 package com.github.tonivade.diesel;
 
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
@@ -37,6 +38,10 @@ sealed interface Frame {
 
   record LocalFrame(@Nullable Object previous) implements Frame {}
 
+  // marks the evaluation that runs a memoized program for the others: it does nothing, except when
+  // a fatal error leaves the interpreter, which skips the finalizers, so this one tells the others
+  record LeaderFrame(Consumer<Throwable> onFatal) implements Frame {}
+
   static TransformFrame transform(Function<Result<?, ?>, Result<?, ?>> transform) {
     return new TransformFrame(transform);
   }
@@ -65,5 +70,9 @@ sealed interface Frame {
 
   static LocalFrame local(@Nullable Object previous) {
     return new LocalFrame(previous);
+  }
+
+  static LeaderFrame leader(Consumer<Throwable> onFatal) {
+    return new LeaderFrame(onFatal);
   }
 }
