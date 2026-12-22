@@ -889,6 +889,16 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
   }
 
   /**
+   * In case of a typed error, the given program will be used as fallback
+   *
+   * @param fallback fallback program
+   * @return a new program that will take the given program as fallback
+   */
+  default Program<S, E, T> orElse(Program<S, E, T> fallback) {
+    return flatMapError(_ -> fallback);
+  }
+
+  /**
    * It just discard the result of the computation
    *
    * @return the program with the result discarded

@@ -1367,6 +1367,20 @@ class ProgramTest {
     assertThat(seen).hasValue(42);
   }
 
+  @Test
+  void shouldIgnoreFallbackWhenSuccess() {
+    var program = Program.success(5).orElse(Program.success(1));
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(5);
+  }
+
+  @Test
+  void shouldUseFallbackWhenFailure() {
+    var program = Program.failure("error").orElse(Program.success(1));
+
+    assertThat(program.evalOrElseThrow()).isEqualTo(1);
+  }
+
   record Tuple<A, B>(@Nullable A a, @Nullable B b) {}
 
   static Program<TestDsl.Service, TestDsl.TestError, Integer> newOperation() {
