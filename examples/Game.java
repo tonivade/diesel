@@ -9,19 +9,18 @@ package examples;
 
 import static com.github.tonivade.diesel.Combine.attempt;
 import static com.github.tonivade.diesel.Combine.branch;
-import static com.github.tonivade.diesel.Combine.chain;
 import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Combine.recover;
 import static com.github.tonivade.diesel.Combine.zip;
 import static com.github.tonivade.diesel.Console.prompt;
 import static com.github.tonivade.diesel.Console.writeLine;
 import static com.github.tonivade.diesel.Program.inspect;
+import static com.github.tonivade.diesel.Program.supply;
 import static com.github.tonivade.diesel.Random.nextInt;
 
 import com.github.tonivade.diesel.Console;
 import com.github.tonivade.diesel.Program;
 import com.github.tonivade.diesel.Random;
-import com.github.tonivade.diesel.Ref;
 import com.github.tonivade.diesel.Resource;
 import com.github.tonivade.diesel.Unit;
 
@@ -133,56 +132,44 @@ public final class Game {
 
   static Program<GameContext, GameError, Unit> game() {
     return pipe(
-        Ref.make(0),
-        reference -> pipe(
-            prompt("Do you want to play a game? (Y/y)"),
-            branch(
-                answer -> answer.equalsIgnoreCase("y"),
-                _ -> pipe(
-                    randomNumber(reference),
-                    _ -> loop(reference)
-                ),
-                _ -> writeLine("Bye!")
-            )
+        prompt("Do you want to play a game? (Y/y)"),
+        branch(
+            answer -> answer.equalsIgnoreCase("y"),
+            _ -> pipe(
+                nextInt(100),
+                secret -> loop(secret, 1)
+            ),
+            _ -> writeLine("Bye!")
         )
     );
   }
 
-  static Program<GameContext, GameError, Unit> randomNumber(Ref<Integer> reference) {
-    return pipe(
-        nextInt(100),
-        reference::set
-    );
-  }
-
-  static Program<GameContext, GameError, Unit> loop(Ref<Integer> reference) {
+  static Program<GameContext, GameError, Unit> loop(int secret, int counter) {
     return pipe(
         readNumber(),
         number -> pipe(
-            checkNumber(reference, number),
+            checkNumber(secret, number),
             hint -> switch (hint) {
               case CORRECT -> pipe(
                   writeLine("YOU WIN!!"),
-                  _ -> saveResult(reference)
+                  _ -> writeLine("Number of steps: %d", counter),
+                  _ -> saveResult(secret, counter)
               );
               case GREATER -> pipe(
-                  writeLine("The number is greater than " + number),
-                  _ -> loop(reference)
+                  writeLine("The number is greater than %d", number),
+                  _ -> loop(secret, counter + 1)
               );
               case LOWER -> pipe(
-                  writeLine("The number is lower than " + number),
-                  _ -> loop(reference)
+                  writeLine("The number is lower than %d", number),
+                  _ -> loop(secret, counter + 1)
               );
             }
         )
     );
   }
 
-  static Program<GameContext, GameError, Unit> saveResult(Ref<Integer> reference) {
-    return pipe(
-        reference.get(),
-        number -> inspect(context -> context.repository().save(number))
-    );
+  static Program<GameContext, GameError, Unit> saveResult(int secret, int counter) {
+    return inspect(context -> context.repository().save(secret));
   }
 
   static Program<GameContext, GameError, Integer> readNumber() {
@@ -201,11 +188,8 @@ public final class Game {
     );
   }
 
-  static Program<GameContext, GameError, Hint> checkNumber(Ref<Integer> reference, int number) {
-    return chain(
-        reference.get(),
-        value -> Hint.of(value, number)
-    );
+  static Program<GameContext, GameError, Hint> checkNumber(int secret, int number) {
+    return supply(() -> Hint.of(secret, number));
   }
 
   // ---------------------------------------------------------------------------
