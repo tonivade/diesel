@@ -4,7 +4,6 @@
  */
 package com.github.tonivade.diesel.function;
 
-// generated code
 /**
  * A function of 5 values, used to combine the results of 5 programs, resources or
  * results, like in {@code zip} or {@code parZip}.

@@ -10,7 +10,6 @@ finisher_template = environment.from_string("""/*
  */
 package com.github.tonivade.diesel.function;
 
-// generated code
 /**
  * A function of {{ value }} values, used to combine the results of {{ value }} programs, resources or
  * results, like in {@code zip} or {@code parZip}.
