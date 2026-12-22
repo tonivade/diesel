@@ -1,0 +1,19 @@
+description = 'Diesel - Purefun Typeclasses instances'
+
+publishing {
+  publications {
+    mavenJava {
+      artifactId = 'diesel-instances'
+
+      pom {
+        name = 'Diesel Purefun Instances'
+        description = 'Diesel Purefun Typeclasses instances'
+      }
+    }
+  }
+}
+
+dependencies {
+  api(project(':diesel-core'))
+  api(libs.purefunTypeclasses)
+}
