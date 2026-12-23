@@ -338,6 +338,10 @@ public final class Resource<S, E, A> implements Kind<Resource<S, E, ?>, A> {
    * <p>The alternative resource is acquired only when this resource fails during acquisition.
    * Errors from the alternative resource are propagated normally.
    *
+   * <p>The alternative resource has the same error type as this resource. To fall back to a
+   * resource with another error type, use {@link #flatMapError(Function)}, like
+   * {@code resource.flatMapError(_ -> other)}.
+   *
    * <p>Only an error of the acquisition is handled: an exception thrown during the acquisition is
    * propagated as it is.
    *

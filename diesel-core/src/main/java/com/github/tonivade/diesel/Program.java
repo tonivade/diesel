@@ -891,6 +891,10 @@ public sealed interface Program<S, E, T> extends Kind<Program<S, E, ?>, T>
   /**
    * Runs this program, or the given fallback if it fails with an error.
    *
+   * <p>The fallback has the same error type as this program. To fall back to a program with
+   * another error type, use {@link #flatMapError(Function)} or
+   * {@link Combine#recover(Program, Function)}, like {@code recover(program, _ -> fallback)}.
+   *
    * <p>Only an error of the program is handled: an exception is propagated as it is, use
    * {@link #catchAll(Function)} to recover from it.
    *
