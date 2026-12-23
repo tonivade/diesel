@@ -1455,12 +1455,16 @@ class ResourceTest {
   }
 
   @Test
-  void aPolledWaitInTheSecondResourceOfParZipCanBeCancelledAndTheFirstIsReleased() {
+  void aPolledWaitInTheSecondResourceOfParZipCanBeCancelledAndTheFirstIsReleased() throws Exception {
     var waiting = new CompletableFuture<Void>();
-    var program = parZip(resource("a"), waitingForever(waiting), Tuple2::tuple).use(tuple -> use(tuple.first()));
+    var acquired = new CountDownLatch(1);
+    var program = parZip(resource("a").map(acquiredBy(acquired)), waitingForever(waiting), Tuple2::tuple)
+        .use(tuple -> use(tuple.first()));
 
     var fiber = program.fork().evalOrElseThrow();
     waiting.join();
+    // the first could be cancelled before it starts, and then there would be nothing to release
+    assertThat(acquired.await(5, TimeUnit.SECONDS)).isTrue();
 
     fiber.<Void, Void>cancel().evalOrElseThrow();
     assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
