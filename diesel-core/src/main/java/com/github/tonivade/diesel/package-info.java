@@ -58,6 +58,7 @@
  * successful results of several programs, while {@code traverse} and {@code chain} help compose
  * collections and sequences of computations. {@code traverse} calls its function when the program
  * is evaluated, with each value once the program of the previous one has finished.
+ * {@code branch}, {@code when} and {@code unless} run programs depending on a condition.
  *
  * <p>A program can run inside another one that has a different context: {@code local} derives its
  * context from the current one, and {@code provide} gives it a fixed one. This way, each program

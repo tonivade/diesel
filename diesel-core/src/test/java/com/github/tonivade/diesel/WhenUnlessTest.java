@@ -71,9 +71,10 @@ class WhenUnlessTest {
     Program<Void, Void, Unit> program = when(ref.get(), increment(counter));
 
     program.eval();
+    assertThat(counter).hasValue(1);
+
     ref.<Void, Void>set(false).eval();
     program.eval();
-
     assertThat(counter).hasValue(1);
   }
 
@@ -85,9 +86,10 @@ class WhenUnlessTest {
     Program<Void, Void, Unit> program = unless(ref.get(), increment(counter));
 
     program.eval();
+    assertThat(counter).hasValue(0);
+
     ref.<Void, Void>set(false).eval();
     program.eval();
-
     assertThat(counter).hasValue(1);
   }
 
@@ -96,6 +98,16 @@ class WhenUnlessTest {
     var counter = new AtomicInteger();
 
     Program<Void, String, Unit> program = when(Program.<Void, String, Boolean>failure("error"), increment(counter));
+
+    assertThat(program.eval()).isEqualTo(Result.failure("error"));
+    assertThat(counter).hasValue(0);
+  }
+
+  @Test
+  void unlessWithAProgramPropagatesTheErrorOfTheCondition() {
+    var counter = new AtomicInteger();
+
+    Program<Void, String, Unit> program = unless(Program.<Void, String, Boolean>failure("error"), increment(counter));
 
     assertThat(program.eval()).isEqualTo(Result.failure("error"));
     assertThat(counter).hasValue(0);
