@@ -31,7 +31,11 @@ javadoc {
 
 apply plugin: 'eclipse'
 
-// the tests aren't a module, so for Eclipse diesel-test is a normal library, like the rest of them
+// the tests aren't a module, so for Eclipse diesel-test is a normal library, like the rest of them.
+// When the tests run, diesel-test is in the unnamed module, so the internal package is exported to it
 eclipse.classpath.file.whenMerged {
   entries.findAll { it.path == '/diesel-test' }.each { it.entryAttributes.remove('module') }
+  entries.findAll { it.kind == 'src' && it.path == 'src/main/java' }.each {
+    it.entryAttributes['add-exports'] = 'com.github.tonivade.diesel/com.github.tonivade.diesel.internal=ALL-UNNAMED'
+  }
 }
