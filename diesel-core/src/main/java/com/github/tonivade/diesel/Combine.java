@@ -1460,6 +1460,69 @@ public final class Combine {
   }
 
   /**
+   * Runs the given program only if the condition is true, and discards its result.
+   *
+   * <p>The condition is checked when this method is called, not when the program runs: inside a
+   * {@link Program#flatMap(Function)} both happen at the same time, but a program built once and run
+   * many times keeps the first value. For a condition that can change between runs, use
+   * {@link #when(Program, Program)}.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param condition whether to run the program
+   * @param program the program to run when the condition is true
+   * @return a program that runs the given program, or does nothing
+   */
+  public static <S, E> Program<S, E, Unit> when(boolean condition, Program<S, E, ?> program) {
+    if (condition) {
+      return program.discard();
+    }
+    return unit();
+  }
+
+  /**
+   * Runs the given program only if the condition is false, and discards its result. The
+   * condition is checked when this method is called, see {@link #when(boolean, Program)}.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param condition whether to skip the program
+   * @param program the program to run when the condition is false
+   * @return a program that runs the given program, or does nothing
+   */
+  public static <S, E> Program<S, E, Unit> unless(boolean condition, Program<S, E, ?> program) {
+    return when(!condition, program);
+  }
+
+  /**
+   * Runs the condition, and then the given program only if the condition yields true. The result
+   * of the program is discarded, and an error of the condition is propagated.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param condition the program that decides whether to run the program
+   * @param program the program to run when the condition yields true
+   * @return a program that runs the given program, or does nothing
+   */
+  public static <S, E> Program<S, E, Unit> when(Program<S, E, Boolean> condition, Program<S, E, ?> program) {
+    return condition.flatMap(value -> when(value, program));
+  }
+
+  /**
+   * Runs the condition, and then the given program only if the condition yields false. The
+   * result of the program is discarded, and an error of the condition is propagated.
+   *
+   * @param <S> the type of the state
+   * @param <E> the type of the error
+   * @param condition the program that decides whether to skip the program
+   * @param program the program to run when the condition yields false
+   * @return a program that runs the given program, or does nothing
+   */
+  public static <S, E> Program<S, E, Unit> unless(Program<S, E, Boolean> condition, Program<S, E, ?> program) {
+    return condition.flatMap(value -> unless(value, program));
+  }
+
+  /**
    * Creates a new program that represents a computation that acquires a resource, uses it, and then releases it.
    *
    * @param acquire the supplier of the resource to be acquired
