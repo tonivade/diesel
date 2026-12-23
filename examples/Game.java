@@ -42,7 +42,7 @@ public final class Game {
 
   interface GameRepository extends AutoCloseable {
 
-    void save(int number);
+    void save(int number, int steps);
 
     @Override
     void close();
@@ -169,7 +169,7 @@ public final class Game {
   }
 
   static Program<GameContext, GameError, Unit> saveResult(int secret, int counter) {
-    return inspect(context -> context.repository().save(secret));
+    return inspect(context -> context.repository().save(secret, counter));
   }
 
   static Program<GameContext, GameError, Integer> readNumber() {
@@ -214,11 +214,11 @@ public final class Game {
     private boolean closed;
 
     @Override
-    public void save(int number) {
+    public void save(int number, int steps) {
       if (closed) {
         throw new IllegalStateException("Repository is closed");
       }
-      IO.println("Saving game result: " + number);
+      IO.println("Saving game result: " + number + " in " + steps + " steps");
     }
 
     @Override

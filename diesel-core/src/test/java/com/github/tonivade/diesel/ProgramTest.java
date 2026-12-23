@@ -6,8 +6,8 @@ package com.github.tonivade.diesel;
 
 import static com.github.tonivade.diesel.Combine.bracket;
 import static com.github.tonivade.diesel.Combine.bracketCase;
-import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Combine.delayed;
+import static com.github.tonivade.diesel.Combine.pipe;
 import static com.github.tonivade.diesel.Combine.recover;
 import static com.github.tonivade.diesel.Combine.zip;
 import static com.github.tonivade.diesel.Program.accessResult;
@@ -32,9 +32,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.github.tonivade.diesel.test.TestClock;
-
 import com.github.tonivade.diesel.ProgramTest.TestDsl.UnknownError;
+import com.github.tonivade.diesel.test.TestClock;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -1379,6 +1378,14 @@ class ProgramTest {
     var program = Program.failure("error").orElse(Program.success(1));
 
     assertThat(program.evalOrElseThrow()).isEqualTo(1);
+  }
+
+  @Test
+  void shouldNotUseFallbackWhenException() {
+    var program = Program.raise(UnsupportedOperationException::new)
+        .orElse(Program.success(1));
+
+    assertThatThrownBy(program::evalOrElseThrow).isInstanceOf(UnsupportedOperationException.class);
   }
 
   record Tuple<A, B>(@Nullable A a, @Nullable B b) {}
