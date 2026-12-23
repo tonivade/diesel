@@ -1498,6 +1498,9 @@ public final class Combine {
    * Runs the condition, and then the given program only if the condition yields true. The result
    * of the program is discarded, and an error of the condition is propagated.
    *
+   * <p>The condition is checked each time the program runs: for example, with a {@link Ref},
+   * {@code when(enabled.get(), program)} runs the program only while the reference holds true.
+   *
    * @param <S> the type of the state
    * @param <E> the type of the error
    * @param condition the program that decides whether to run the program

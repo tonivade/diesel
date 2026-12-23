@@ -94,6 +94,13 @@ class WhenUnlessTest {
   }
 
   @Test
+  void whenWithAProgramPropagatesTheErrorOfTheProgram() {
+    Program<Void, String, Unit> program = when(success(true), failure("error"));
+
+    assertThat(program.eval()).isEqualTo(Result.failure("error"));
+  }
+
+  @Test
   void whenWithAProgramPropagatesTheErrorOfTheCondition() {
     var counter = new AtomicInteger();
 
