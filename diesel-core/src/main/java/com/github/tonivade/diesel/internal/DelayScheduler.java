@@ -6,7 +6,6 @@ package com.github.tonivade.diesel.internal;
 
 import com.github.tonivade.diesel.Delay;
 
-import java.util.concurrent.Delayed;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -34,18 +33,6 @@ public final class DelayScheduler implements Scheduler {
   @Override
   public long nanoTime() {
     return System.nanoTime();
-  }
-
-  /**
-   * Number of delays that expire in the given delay or later, used by the tests: they use long
-   * delays, which no other test does, so they only see their own delays.
-   */
-  public static long pendingLongerThan(Delay min) {
-    return SCHEDULER.getQueue().stream()
-        .filter(Delayed.class::isInstance)
-        .map(Delayed.class::cast)
-        .filter(delay -> delay.getDelay(TimeUnit.NANOSECONDS) >= min.nanos())
-        .count();
   }
 
   private static ScheduledThreadPoolExecutor create() {

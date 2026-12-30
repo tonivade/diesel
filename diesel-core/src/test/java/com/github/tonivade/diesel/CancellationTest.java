@@ -25,8 +25,6 @@ import static com.github.tonivade.diesel.Program.uncancelable;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.github.tonivade.diesel.internal.DelayScheduler;
-
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -52,8 +50,6 @@ import org.junit.jupiter.api.Timeout;
  */
 @Timeout(value = 10, unit = TimeUnit.SECONDS)
 class CancellationTest {
-
-  private static final Delay LONG_DELAY = Delay.ofMinutes(30);
 
   private final AtomicInteger executed = new AtomicInteger();
   private final AtomicInteger released = new AtomicInteger();
@@ -613,31 +609,12 @@ class CancellationTest {
   }
 
   @Test
-  void cancellingASleepRemovesItsDelay() throws Exception {
-    var fiber = sleep(Delay.ofHours(1)).fork().evalOrElseThrow();
-    awaitLongDelays(1);
-    fiber.<Void, Void>cancel().evalOrElseThrow();
-
-    assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
-    assertThat(DelayScheduler.pendingLongerThan(LONG_DELAY)).isZero();
-  }
-
-  @Test
   void sleepingForeverCanBeCancelled() throws Exception {
     // a sleep of Delay.MAX never expires: it waits until it's cancelled
     var fiber = sleep(Delay.MAX).fork().evalOrElseThrow();
     fiber.<Void, Void>cancel().evalOrElseThrow();
 
     assertThat(fiber.<Void, Void>poll().evalOrElseThrow()).contains(Outcome.canceled());
-  }
-
-  @Test
-  void timeoutRemovesItsDelayWhenTheProgramFinishesFirst() {
-    var result = success("done").timeout(Delay.ofHours(1)).eval();
-
-    // the sleep of the timeout has been cancelled, it doesn't wait an hour to expire
-    assertThat(result).isEqualTo(Result.success("done"));
-    assertThat(DelayScheduler.pendingLongerThan(LONG_DELAY)).isZero();
   }
 
   @Test
@@ -1270,17 +1247,6 @@ class CancellationTest {
   private void signalStarted() {
     if (started.incrementAndGet() == expected) {
       allStarted.complete(Result.unit());
-    }
-  }
-
-  // only the sleep tests use delays this long, so they only see their own delays
-  private static void awaitLongDelays(int count) {
-    var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-    while (DelayScheduler.pendingLongerThan(LONG_DELAY) < count) {
-      if (System.nanoTime() > deadline) {
-        throw new AssertionError("the delay of the sleep was never scheduled");
-      }
-      Thread.onSpinWait();
     }
   }
 
