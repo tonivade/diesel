@@ -438,6 +438,27 @@ class TestClockTest {
     assertThat(clock.run(program)).isEqualTo(Result.success(1));
   }
 
+  @Test
+  void cancellingASleepRemovesItsDelay() throws Exception {
+    var result = clock.evalAsync(sleep(HOUR));
+
+    clock.awaitIdle();
+
+    assertThat(clock.pendingDelays()).isEqualTo(1);
+
+    assertThat(result.cancel(true)).isTrue();
+
+    assertThat(clock.pendingDelays()).isZero();
+  }
+
+  @Test
+  void timeoutRemovesItsDelayWhenTheProgramFinishesFirst() throws Exception {
+    var result = clock.run(success("done").timeout(HOUR));
+
+    assertThat(result).isEqualTo(Result.success("done"));
+    assertThat(clock.pendingDelays()).isZero();
+  }
+
   private void assertUsesTheClock(Program<Void, Void, Integer> program) throws Exception {
     var result = clock.evalAsync(program);
 
